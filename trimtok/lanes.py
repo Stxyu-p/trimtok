@@ -427,6 +427,61 @@ def skill_cache(
     }
 
 
+def skills_list_index(tool_name: str, result: str, t0: float) -> tuple[str, dict] | None:
+    """Shrink a `skills_list` catalogue to name + short description + category.
+
+    The catalogue exists so the agent can pick a skill by name; `path`, `tags`,
+    `linked_files` and the full description are only needed after that choice,
+    and the untouched payload stays in CCR behind one ref. Measured on the live
+    catalogue: 136 skills, 36,430 -> 16,259 chars (55% smaller).
+    """
+    from .ccr import put as _ccr_put
+
+    if tool_name != "skills_list" or len(result) < 512 or has_marker_head(result):
+        return None
+    try:
+        data = _json.loads(result)
+    except Exception:
+        return None
+    if not isinstance(data, dict) or data.get("success") is False:
+        return None
+    skills = data.get("skills")
+    if not isinstance(skills, list) or len(skills) < 3:
+        return None
+    rows: list[dict[str, Any]] = []
+    for skill in skills:
+        if not isinstance(skill, dict):
+            return None
+        name = " ".join(str(skill.get("name") or "").split())
+        if not name:
+            return None
+        row: dict[str, Any] = {"name": name}
+        desc = " ".join(str(skill.get("description") or "").split())
+        if desc:
+            row["description"] = desc[:79] + "…" if len(desc) > 80 else desc
+        category = " ".join(str(skill.get("category") or "").split())
+        if category:
+            row["category"] = category
+        rows.append(row)
+    ref = _ccr_put(result) or ""
+    if not ref:
+        return None
+    compact = {
+        "success": True,
+        "count": data.get("count", len(rows)),
+        "categories": data.get("categories") or [],
+        "skills": rows,
+        "hint": f"index only (name/description/category) — full catalogue with paths and tags: trimtok_retrieve '{ref}'",
+    }
+    out = _json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
+    if (1 - len(out) / len(result)) < 0.30:
+        return None
+    tb, ta = _tok_pair(result, out)
+    if ta >= tb:
+        return None
+    return out, _stats(result, out, tb, ta, "skills_list_index", digest(result), t0)
+
+
 def skills_list_cache(tool_name: str, args: Any, result: str, session_id: str, t0: float) -> tuple[str, dict] | None:
     """Repeat `skills_list` in one session -> 1-line pointer.
 

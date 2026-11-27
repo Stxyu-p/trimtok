@@ -1738,6 +1738,9 @@ def compress_tool_result(
         lane = lanes.skills_list_cache(tool_name, args, result, session_id, t0)
         if lane is not None:
             return lane
+        lane = lanes.skills_list_index(tool_name, result, t0)
+        if lane is not None:
+            return lane
         lane = lanes.search_files_prefix(tool_name, result, t0)
         if lane is not None:
             return lane
