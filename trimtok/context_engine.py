@@ -7,9 +7,8 @@
     `tool_calls` arguments, and oversized user pastes. Finishes in <10ms if target headroom is met.
   - Tier 2 (`compress` deep pass): when Tier 1 still leaves context above target headroom,
     selects a token-budget tail, applies head decay after the first compaction, archives the raw
-    middle transcript to CCR, and performs iterative rolling summarization via Hermes's auxiliary
-    LLM (`agent.auxiliary_client.call_llm`) — with instant splice of background-prepared summaries
-    from `on_turn_complete()` and automatic deterministic structured checkpoint fallback.
+    middle transcript to CCR, and folds it into a deterministic structured checkpoint. No model,
+    no network: compaction works offline and is byte-for-byte reproducible.
   - Tier 3 (Anti-Thrash): real-usage ineffective-compaction breaker, structural no-op backoff,
     and post-compaction preflight deferral so long sessions never enter a per-message loop.
 """
@@ -17,7 +16,6 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 import logging
 import re
@@ -45,23 +43,6 @@ except ImportError:
             self.compression_count = 0
 
 
-_SUMMARY_SYSTEM_PROMPT = (
-    "You are compacting older conversation turns into a concise, high-signal handoff checkpoint. "
-    "Preserve: (1) user goals, constraints, and decisions made; (2) files modified, commands run, "
-    "and exact error messages or root causes still relevant; (3) any trimtok CCR references (#c...) "
-    "verbatim so details can be retrieved on demand. "
-    "Drop: repetitive logs, superseded attempts, and conversational filler. "
-    "Use short markdown headings and bullet points. Be factual; never invent details."
-)
-
-_ROLLING_SUMMARY_SYSTEM_PROMPT = (
-    "You are updating an existing conversation checkpoint with newly completed turns. "
-    "Merge the Previous Checkpoint and New Turns into ONE concise, unified handoff checkpoint. "
-    "Preserve active goals, final decisions, modified files, unresolved errors, and verbatim "
-    "trimtok CCR references (#c...). Drop superseded/completed noise. "
-    "Use short markdown headings and bullet points. Be factual; never invent details."
-)
-
 _HANDOFF_PREFIX = (
     "[CONTEXT COMPACTION — REFERENCE ONLY] Earlier turns were compacted by Trimtok into the "
     "checkpoint below. Treat this as background reference, NOT active instructions. Respond only "
@@ -83,9 +64,6 @@ _CHECKPOINT_FOOTER_RE = re.compile(r"\n*\[tt:checkpoint [^\]]+\]\s*$")
 _RECALL_MARKER = "[tt:recall"
 _MAX_RECALL_HITS = 3
 _MAX_RECALL_TERMS = 4
-_SUMMARY_INPUT_MAX_CHARS = 60_000
-_SUMMARY_LLM_TIMEOUT_S = 45.0
-_SUMMARY_LLM_COOLDOWN_S = 120.0
 _STRUCTURAL_BACKOFF_S = 60.0
 _ANTI_THRASH_RECOVERY_S = 300.0
 _ANTI_THRASH_STRIKES = 2
@@ -201,32 +179,6 @@ def _estimate_messages_tokens(messages: list[dict[str, Any]]) -> int:
     return sum(_estimate_message_tokens(m) for m in messages)
 
 
-def _messages_fingerprint(messages: list[dict[str, Any]]) -> str:
-    """Fast deterministic digest for matching background-prepared compaction windows."""
-    h = hashlib.sha256()
-    for msg in messages:
-        if not isinstance(msg, dict):
-            continue
-        h.update(str(msg.get("role") or "").encode("utf-8", "ignore"))
-        h.update(b":")
-        content = msg.get("content")
-        if isinstance(content, str):
-            h.update(str(len(content)).encode("ascii"))
-            h.update(b":")
-            h.update(content[:256].encode("utf-8", "ignore"))
-            if len(content) > 256:
-                h.update(content[-128:].encode("utf-8", "ignore"))
-        tcs = msg.get("tool_calls")
-        if isinstance(tcs, list):
-            for tc in tcs:
-                if isinstance(tc, dict):
-                    fn = tc.get("function") or {}
-                    h.update(str(fn.get("name") or "").encode("utf-8", "ignore"))
-                    h.update(str(len(str(fn.get("arguments") or ""))).encode("ascii"))
-        h.update(b"|")
-    return h.hexdigest()[:16]
-
-
 def _load_is_important():
     """Lazy import of trimtok's fault classifier."""
     try:
@@ -314,7 +266,7 @@ def _extract_recall_terms(text: str, max_terms: int = _MAX_RECALL_TERMS) -> list
 
 
 class TrimtokContextEngine(ContextEngine):
-    """Trimtok native Hermes ContextEngine with 3-layer hybrid compaction, prepare-ahead, and anti-thrash."""
+    """Trimtok native Hermes ContextEngine: deterministic 3-tier compaction, no model calls."""
 
     def __init__(
         self,
@@ -329,14 +281,13 @@ class TrimtokContextEngine(ContextEngine):
         min_user_stash_chars: int = 4096,
         proactive_prune_ratio: float = 0.60,
         tail_budget_ratio: float = 0.25,
-        prepare_ahead_ratio: float = 0.80,
-        enable_llm_summary: bool = True,
-        enable_prepare_ahead: bool = True,
         enable_auto_recall: bool = True,
         policy_enabled: bool = True,
         ccr_max_entries: int = 1000,
         ccr_max_bytes: int = 52_428_800,
         ccr_ttl_hours: int = 24,
+        emergency_single_ratio: float = 0.05,
+        emergency_single_tokens: int = 20_000,
     ) -> None:
         self.context_length = int(context_length)
         self.threshold_percent = float(threshold_percent)
@@ -353,11 +304,14 @@ class TrimtokContextEngine(ContextEngine):
         self.min_user_stash_chars = int(min_user_stash_chars)
         self.proactive_prune_ratio = float(proactive_prune_ratio)
         self.tail_budget_ratio = float(tail_budget_ratio)
-        self.prepare_ahead_ratio = float(prepare_ahead_ratio)
-        self.enable_llm_summary = bool(enable_llm_summary)
-        self.enable_prepare_ahead = bool(enable_prepare_ahead)
         self.enable_auto_recall = bool(enable_auto_recall)
         self.policy_enabled = bool(policy_enabled)
+        # A single tool payload bigger than this fraction of the compaction
+        # threshold may never sit inside the protected tail untouched: it would
+        # hold the whole window hostage and block every tier.
+        self.emergency_single_ratio = float(emergency_single_ratio)
+        self.emergency_single_tokens = int(emergency_single_tokens)
+        self.last_compaction_diagnostics: Optional[dict[str, Any]] = None
         self.ccr_max_entries = int(ccr_max_entries)
         self.ccr_max_bytes = int(ccr_max_bytes)
         self.ccr_ttl_hours = int(ccr_ttl_hours)
@@ -379,15 +333,10 @@ class TrimtokContextEngine(ContextEngine):
         self._anti_thrash_unblock_at: float = 0.0
         self._structural_no_op_backoff_until: float = 0.0
         self._structural_no_op_msg_count: int = 0
-        self._llm_summary_cooldown_until: float = 0.0
 
-        # Background prepare-ahead cache & session-scoped CCR recall refs
-        self._prepare_lock = threading.Lock()
+        # Session-scoped CCR recall refs
+        self._state_lock = threading.Lock()
         self._session_gen: int = 0
-        self._prepared_fingerprint: str = ""
-        self._prepared_middle_len: int = 0
-        self._prepared_handoff: Optional[dict[str, Any]] = None
-        self._prepare_in_flight: bool = False
         self._session_refs: set[str] = set()
 
     @property
@@ -494,13 +443,8 @@ class TrimtokContextEngine(ContextEngine):
         self._anti_thrash_unblock_at = 0.0
         self._structural_no_op_backoff_until = 0.0
         self._structural_no_op_msg_count = 0
-        self._llm_summary_cooldown_until = 0.0
-        with self._prepare_lock:
-            self._session_gen += 1
-            self._prepared_fingerprint = ""
-            self._prepared_middle_len = 0
-            self._prepared_handoff = None
-            self._session_refs.clear()
+        self._session_gen += 1
+        self._session_refs.clear()
 
     def update_model(
         self,
@@ -545,14 +489,14 @@ class TrimtokContextEngine(ContextEngine):
         if not ref:
             return
         norm = ref if ref.startswith("#") else f"#{ref}"
-        with self._prepare_lock:
+        with self._state_lock:
             if gen is not None and gen != self._session_gen:
                 return
             self._session_refs.add(norm)
 
     def _collect_session_refs(self, request_messages: list[dict[str, Any]]) -> set[str]:
         """Union of refs stashed by this engine and any Trimtok CCR refs in the request."""
-        with self._prepare_lock:
+        with self._state_lock:
             refs = set(self._session_refs)
         for msg in request_messages:
             if not isinstance(msg, dict):
@@ -637,74 +581,6 @@ class TrimtokContextEngine(ContextEngine):
         return out
 
     # ------------------------------------------------------------------
-    # Background Prepare-Ahead Hook (`on_turn_complete`)
-    # ------------------------------------------------------------------
-
-    def on_turn_complete(
-        self,
-        messages: list[dict[str, Any]],
-        usage: Optional[dict[str, Any]] = None,
-        **kwargs: Any,
-    ) -> None:
-        """Pre-warm Tier 2 summary in a background daemon thread when approaching threshold."""
-        if not self.enable_prepare_ahead or not messages or self.threshold_tokens <= 0:
-            return
-        if self._ineffective_compression_count >= _ANTI_THRASH_STRIKES:
-            return
-
-        tokens = 0
-        if isinstance(usage, dict) and usage.get("prompt_tokens"):
-            tokens = int(usage["prompt_tokens"])
-        elif self.last_prompt_tokens > 0:
-            tokens = self.last_prompt_tokens
-        else:
-            tokens = _estimate_messages_tokens(messages)
-
-        prepare_floor = int(self.threshold_tokens * self.prepare_ahead_ratio)
-        if tokens < prepare_floor or tokens >= self.threshold_tokens:
-            return
-
-        snapshot = [m.copy() for m in messages if isinstance(m, dict)]
-        h, t = self._tier2_boundaries(snapshot)
-        if t - h < 4:
-            return
-        middle = snapshot[h:t]
-        fp = _messages_fingerprint(middle)
-
-        with self._prepare_lock:
-            if self._prepare_in_flight or (self._prepared_fingerprint == fp and self._prepared_handoff is not None):
-                return
-            self._prepare_in_flight = True
-            worker_gen = self._session_gen
-
-        def _worker() -> None:
-            try:
-                skill_names = _skill_view_names_by_call_id(snapshot)
-                tier1_mid, _ = self._tier1_stash(
-                    middle, 0, len(middle), skill_names=skill_names, session_gen=worker_gen
-                )
-                handoff = self._build_handoff_message(
-                    tier1_mid,
-                    skill_names=skill_names,
-                    focus_topic=None,
-                    memory_context="",
-                    session_gen=worker_gen,
-                )
-                if handoff is not None:
-                    with self._prepare_lock:
-                        if self._session_gen == worker_gen:
-                            self._prepared_fingerprint = fp
-                            self._prepared_middle_len = len(middle)
-                            self._prepared_handoff = handoff
-            except Exception as exc:
-                logger.debug("Trimtok prepare-ahead worker failed: %s", exc)
-            finally:
-                with self._prepare_lock:
-                    self._prepare_in_flight = False
-
-        threading.Thread(target=_worker, name="trimtok-prepare-ahead", daemon=True).start()
-
-    # ------------------------------------------------------------------
     # Tier 0: Proactive deterministic tool-result prune (no LLM)
     # ------------------------------------------------------------------
 
@@ -765,22 +641,28 @@ class TrimtokContextEngine(ContextEngine):
         force: bool = False,
         memory_context: str = "",
     ) -> list[dict[str, Any]]:
-        """Compact conversation history using 2-tier escalation (deterministic stash -> hybrid summary)."""
+        """Compact conversation history using 2-tier escalation (deterministic stash -> deterministic checkpoint)."""
         if not messages:
             return []
 
         if force:
             self._structural_no_op_backoff_until = 0.0
             self._structural_no_op_msg_count = 0
-            self._llm_summary_cooldown_until = 0.0
 
         head_boundary, tail_boundary = self._safe_boundaries(messages)
         skill_names = _skill_view_names_by_call_id(messages)
+        # A giant tool payload sitting in the protected tail must not be able to
+        # freeze compaction (see `_oversized_tail_tool_start`).
+        force_stash_from = self._oversized_tail_tool_start(messages, tail_boundary)
 
         # --- Tier 1: Deterministic zero-loss CCR stashing (skip if Tier 1 window is empty; still allow Tier 2!) ---
-        if head_boundary < tail_boundary:
+        if head_boundary < tail_boundary or force_stash_from < len(messages):
             tier1_msgs, tier1_changes = self._tier1_stash(
-                messages, head_boundary, tail_boundary, skill_names=skill_names
+                messages,
+                head_boundary,
+                tail_boundary,
+                skill_names=skill_names,
+                force_stash_from=force_stash_from,
             )
         else:
             tier1_msgs, tier1_changes = messages, 0
@@ -805,12 +687,13 @@ class TrimtokContextEngine(ContextEngine):
 
         final_msgs = tier1_msgs
         compacted = tier1_changes > 0
+        tier2_msgs: Optional[list[dict[str, Any]]] = None
+        tier2_state = "not_needed"
 
-        # --- Tier 2: Hybrid Deep Compaction (Prepare-Ahead splice -> Auxiliary LLM -> Deterministic) ---
+        # --- Tier 2: Deterministic deep compaction (structured checkpoint + CCR archive) ---
         if needs_tier2:
             tier2_msgs = self._tier2_compact_middle(
                 tier1_msgs,
-                raw_messages=messages,
                 head_boundary=t2_head,
                 tail_boundary=t2_tail,
                 skill_names=skill_names,
@@ -822,10 +705,35 @@ class TrimtokContextEngine(ContextEngine):
                 if after_tier2_tokens < after_tier1_tokens:
                     final_msgs = tier2_msgs
                     compacted = True
+                    tier2_state = "applied"
+                else:
+                    tier2_state = "not_smaller"
+            else:
+                tier2_state = "returned_none"
 
         if not compacted:
             self._arm_structural_backoff(len(messages))
+            self.last_compaction_diagnostics = {
+                "reason": "no_progress",
+                "messages": len(messages),
+                "tokens_messages": before_tokens,
+                "current_tokens": current_tokens,
+                "threshold_tokens": self.threshold_tokens,
+                "target_tokens": target_tokens,
+                "tier1_window": [head_boundary, tail_boundary],
+                "tier1_emergency_from": force_stash_from if force_stash_from < len(messages) else None,
+                "tier1_changes": tier1_changes,
+                "tier2_needed": bool(needs_tier2),
+                "tier2_window": [t2_head, t2_tail],
+                "tier2_state": tier2_state,
+            }
+            logger.info(
+                "trimtok compaction produced no change: %s",
+                json.dumps(self.last_compaction_diagnostics, ensure_ascii=False),
+            )
             return messages
+
+        self.last_compaction_diagnostics = None
 
         self.compression_count += 1
         self.last_compression_rough_tokens = _estimate_messages_tokens(final_msgs) + overhead
@@ -935,8 +843,14 @@ class TrimtokContextEngine(ContextEngine):
         *,
         skill_names: Optional[dict[str, str]] = None,
         session_gen: Optional[int] = None,
+        force_stash_from: Optional[int] = None,
     ) -> tuple[list[dict[str, Any]], int]:
-        """Deterministic CCR stashing for middle tool outputs, oversized tool_calls args, and user pastes."""
+        """Deterministic CCR stashing for middle tool outputs, oversized tool_calls args, and user pastes.
+
+        `force_stash_from` extends the stashable window into the protected tail for
+        oversized tool payloads only (see `_oversized_tail_tool_start`). User
+        messages are never stashed there: the live request must stay readable.
+        """
         snames = skill_names if skill_names is not None else _skill_view_names_by_call_id(messages)
         out: list[dict[str, Any]] = []
         changes = 0
@@ -944,7 +858,9 @@ class TrimtokContextEngine(ContextEngine):
             if not isinstance(msg, dict):
                 out.append(msg)
                 continue
-            if head_boundary <= i < tail_boundary:
+            in_window = head_boundary <= i < tail_boundary
+            emergency = force_stash_from is not None and i >= force_stash_from
+            if in_window or emergency:
                 role = msg.get("role")
                 if role == "tool":
                     content = msg.get("content", "")
@@ -962,7 +878,7 @@ class TrimtokContextEngine(ContextEngine):
                         out.append(stashed_msg)
                         changes += n_args
                         continue
-                elif role == "user":
+                elif role == "user" and in_window:
                     content = msg.get("content", "")
                     if self._should_stash_user(content):
                         stub = self._stash_user_content(content, session_gen=session_gen)
@@ -972,6 +888,26 @@ class TrimtokContextEngine(ContextEngine):
                             continue
             out.append(msg.copy())
         return out, changes
+
+    def _oversized_tail_tool_start(self, messages: list[dict[str, Any]], tail_boundary: int) -> int:
+        """First tail index holding a tool payload too big to stay protected.
+
+        `protect_last_n` is a message COUNT, so one giant tool result parked in the
+        last few messages is protected in full and blocks every tier: Tier 1 has
+        nothing to stash, Tier 2 cannot fold past it, `compress()` returns the
+        transcript unchanged, the host logs "no progress", and the session dies at
+        the context limit. Protection is a token budget, not a count.
+        """
+        if self.threshold_tokens <= 0:
+            return len(messages)
+        limit = max(self.emergency_single_tokens, int(self.threshold_tokens * self.emergency_single_ratio))
+        for i in range(max(tail_boundary, 0), len(messages)):
+            msg = messages[i]
+            if not isinstance(msg, dict) or msg.get("role") != "tool":
+                continue
+            if _estimate_message_tokens(msg) >= limit:
+                return i
+        return len(messages)
 
     def _stash_tool_content(
         self,
@@ -1067,52 +1003,17 @@ class TrimtokContextEngine(ContextEngine):
             f"[tt:stashed user payload ({lines} lines, {len(content):,} chars) · trimtok_retrieve '{ref}']"
         )
 
-    def _try_take_prepared_handoff(
-        self, raw_middle: list[dict[str, Any]], tier1_middle: list[dict[str, Any]]
-    ) -> tuple[Optional[dict[str, Any]], list[dict[str, Any]]]:
-        """Return (prepared_handoff, remaining_middle) on exact or prefix match, else (None, [])."""
-        with self._prepare_lock:
-            fp = self._prepared_fingerprint
-            plen = self._prepared_middle_len
-            handoff = self._prepared_handoff
-            if not fp or handoff is None or plen <= 0:
-                return None, []
-
-            # Exact match on either raw_middle or tier1_middle
-            if len(raw_middle) == plen and _messages_fingerprint(raw_middle) == fp:
-                self._prepared_fingerprint = ""
-                self._prepared_middle_len = 0
-                self._prepared_handoff = None
-                return handoff.copy(), []
-            if len(tier1_middle) == plen and _messages_fingerprint(tier1_middle) == fp:
-                self._prepared_fingerprint = ""
-                self._prepared_middle_len = 0
-                self._prepared_handoff = None
-                return handoff.copy(), []
-
-            # Prefix match: conversation grew by 1-2 turns since prepare-ahead ran (never orphan a leading tool)
-            if len(raw_middle) > plen and _messages_fingerprint(raw_middle[:plen]) == fp:
-                rem = [m.copy() for m in tier1_middle[plen:] if isinstance(m, dict)]
-                if not rem or rem[0].get("role") != "tool":
-                    self._prepared_fingerprint = ""
-                    self._prepared_middle_len = 0
-                    self._prepared_handoff = None
-                    return handoff.copy(), rem
-
-        return None, []
-
     def _tier2_compact_middle(
         self,
         messages: list[dict[str, Any]],
         *,
-        raw_messages: Optional[list[dict[str, Any]]] = None,
         head_boundary: int,
         tail_boundary: int,
         skill_names: Optional[dict[str, str]] = None,
         focus_topic: Optional[str] = None,
         memory_context: str = "",
     ) -> Optional[list[dict[str, Any]]]:
-        """Fold middle turns into a rolling LLM summary (or prepared/deterministic checkpoint) + CCR ref."""
+        """Fold middle turns into a deterministic structured checkpoint + CCR ref."""
         h, t = self._align_deletion_boundaries(messages, head_boundary, tail_boundary)
         if h >= t:
             return None
@@ -1121,13 +1022,6 @@ class TrimtokContextEngine(ContextEngine):
         tail = [m.copy() for m in messages[t:]]
         if not middle:
             return None
-
-        # Fast-path: splice pre-warmed summary from on_turn_complete() in <2ms if no custom focus_topic
-        if not focus_topic and not memory_context:
-            raw_mid = (raw_messages[h:t] if raw_messages and len(raw_messages) == len(messages) else middle)
-            prepared, remainder = self._try_take_prepared_handoff(raw_mid, middle)
-            if prepared is not None:
-                return head + [prepared] + remainder + tail
 
         handoff_msg = self._build_handoff_message(
             middle,
@@ -1170,27 +1064,13 @@ class TrimtokContextEngine(ContextEngine):
 
         prior_summary = "\n\n---\n\n".join(prior_summaries) if prior_summaries else ""
         turns_to_summarize = new_turns if prior_summary else middle
-        serialized_input = self._serialize_turns(turns_to_summarize) if prior_summary else serialized_middle
 
-        summary_body = ""
+        summary_body = self._build_deterministic_checkpoint(
+            turns_to_summarize,
+            prior_summary=prior_summary,
+            focus_topic=focus_topic,
+        )
         method = "deterministic"
-        if self.enable_llm_summary and time.monotonic() >= self._llm_summary_cooldown_until:
-            llm_summary = self._summarize_via_auxiliary_llm(
-                serialized_input,
-                prior_summary=prior_summary,
-                focus_topic=focus_topic,
-                memory_context=memory_context,
-            )
-            if llm_summary:
-                summary_body = llm_summary
-                method = "hybrid_llm_rolling" if prior_summary else "hybrid_llm"
-
-        if not summary_body:
-            summary_body = self._build_deterministic_checkpoint(
-                turns_to_summarize,
-                prior_summary=prior_summary,
-                focus_topic=focus_topic,
-            )
 
         pruned_skills = self._collect_pruned_skills(middle, skill_names=skill_names)
         if pruned_skills:
@@ -1232,57 +1112,6 @@ class TrimtokContextEngine(ContextEngine):
             if len(found) >= _MAX_PRUNED_SKILL_MARKERS:
                 break
         return found[:_MAX_PRUNED_SKILL_MARKERS]
-
-    def _summarize_via_auxiliary_llm(
-        self,
-        serialized_turns: str,
-        *,
-        prior_summary: str = "",
-        focus_topic: Optional[str] = None,
-        memory_context: str = "",
-    ) -> Optional[str]:
-        """Call Hermes auxiliary LLM for high-signal (or rolling) summarization; fail-open to None."""
-        try:
-            from agent.auxiliary_client import call_llm, extract_content_or_reasoning
-        except Exception:
-            return None
-
-        bounded = serialized_turns
-        if len(bounded) > _SUMMARY_INPUT_MAX_CHARS:
-            half = _SUMMARY_INPUT_MAX_CHARS // 2
-            bounded = bounded[:half] + "\n\n[... middle turns elided for summary budget ...]\n\n" + bounded[-half:]
-
-        system_prompt = _ROLLING_SUMMARY_SYSTEM_PROMPT if prior_summary else _SUMMARY_SYSTEM_PROMPT
-        prompt_parts = []
-        if focus_topic:
-            prompt_parts.append(f"Priority focus topic: {focus_topic}")
-        if memory_context and memory_context.strip():
-            prompt_parts.append(f"Persistent memory context:\n{memory_context.strip()[:2000]}")
-        if prior_summary:
-            prompt_parts.append(f"Previous Checkpoint:\n{prior_summary[:12_000]}")
-            prompt_parts.append(f"New Turns Since Last Checkpoint:\n{bounded}")
-        else:
-            prompt_parts.append(f"Conversation turns to compact:\n{bounded}")
-
-        try:
-            response = call_llm(
-                task="compression",
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": "\n\n".join(prompt_parts)},
-                ],
-                temperature=0.1,
-                timeout=_SUMMARY_LLM_TIMEOUT_S,
-            )
-            text = (extract_content_or_reasoning(response) or "").strip()
-            if len(text) < 40:
-                self._llm_summary_cooldown_until = time.monotonic() + _SUMMARY_LLM_COOLDOWN_S
-                return None
-            return text
-        except Exception as exc:
-            logger.debug("Trimtok auxiliary LLM summary failed, using deterministic checkpoint: %s", exc)
-            self._llm_summary_cooldown_until = time.monotonic() + _SUMMARY_LLM_COOLDOWN_S
-            return None
 
     def _build_deterministic_checkpoint(
         self,
@@ -1437,9 +1266,6 @@ class TrimtokContextEngine(ContextEngine):
             min_user_stash_chars=self.min_user_stash_chars,
             proactive_prune_ratio=self.proactive_prune_ratio,
             tail_budget_ratio=self.tail_budget_ratio,
-            prepare_ahead_ratio=self.prepare_ahead_ratio,
-            enable_llm_summary=self.enable_llm_summary,
-            enable_prepare_ahead=self.enable_prepare_ahead,
             enable_auto_recall=self.enable_auto_recall,
             policy_enabled=self.policy_enabled,
             ccr_max_entries=self.ccr_max_entries,
@@ -1454,6 +1280,6 @@ class TrimtokContextEngine(ContextEngine):
         cloned.last_completion_tokens = self.last_completion_tokens
         cloned.last_total_tokens = self.last_total_tokens
         cloned.last_real_prompt_tokens = self.last_real_prompt_tokens
-        with self._prepare_lock:
+        with self._state_lock:
             cloned._session_refs = set(self._session_refs)
         return cloned
