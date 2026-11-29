@@ -1183,6 +1183,7 @@ def _handle_ts_command(raw_args: str) -> str:
                     if audit_file.exists():
                         lines.extend(audit_file.read_text(encoding="utf-8").splitlines())
             saved = 0
+            before_total = 0
             transforms = 0
             for ln in lines:
                 s = ln.strip()
@@ -1196,11 +1197,28 @@ def _handle_ts_command(raw_args: str) -> str:
                     continue
                 transforms += 1
                 saved += int(obj.get("saved_chars") or 0)
+                before_total += int(obj.get("before_chars") or 0)
             c_stat = ccr_stats()
-            return (
-                f"trimtok: {transforms} transforms logged (recent window), ~{saved:,} chars saved.\n"
-                f"CCR Cache: {c_stat.get('entries', 0)} entries (~{c_stat.get('bytes', 0) // 1024} KB)."
+            audit_pct = (
+                f" ({saved / before_total * 100:.1f}% of {before_total:,} intake)" if before_total else ""
             )
+            out = []
+            try:
+                events, folds, w_before, w_saved = report.window_totals(_usage_path(), _AUDIT_LOCK)
+            except Exception:
+                events = 0
+            if events:
+                w_pct = f" ({w_saved / w_before * 100:.1f}%)" if w_before else ""
+                out.append(
+                    f"trimtok: usage window — {events:,} events, {folds:,} folds, "
+                    f"{w_saved:,} of {w_before:,} chars saved{w_pct}."
+                )
+            out.append(
+                f"trimtok: {transforms} transforms logged (all-time audit, compressed only), "
+                f"~{saved:,} chars saved{audit_pct}."
+            )
+            out.append(f"CCR Cache: {c_stat.get('entries', 0)} entries (~{c_stat.get('bytes', 0) // 1024} KB).")
+            return chr(10).join(out)
         except Exception:
             return "trimtok: status unavailable."
     if arg == "stats":

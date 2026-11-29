@@ -263,6 +263,26 @@ def gain_summary(path: Path, days: int = 0, lock: Any = None) -> str:
         return f"trimtok: gain unavailable ({e})."
 
 
+def window_totals(path: Path, lock: Any = None) -> tuple[int, int, int, int]:
+    """(events, folds, intake_chars, saved_chars) for the live usage window.
+
+    The audit log only records payloads that were actually compressed, so its
+    totals cannot answer "how much of what my tools returned did I avoid?".
+    Only the usage log carries passthrough rows, so the intake denominator lives
+    here and `status` must quote both windows instead of relabelling one.
+    """
+    events = folds = before = saved = 0
+    for r in iter_usage_rows(path, lock):
+        if r.get("hook") not in ("terminal", "tool"):
+            continue
+        b, _a, s = _normalize_row_sizes(r)
+        events += 1
+        folds += 1 if r.get("gate") == "ok" else 0
+        before += b
+        saved += s
+    return events, folds, before, saved
+
+
 def usage_summary(path: Path, lock: Any = None) -> str:
     try:
         rows = list(iter_usage_rows(path, lock))

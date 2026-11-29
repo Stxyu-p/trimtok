@@ -285,6 +285,33 @@ with tempfile.TemporaryDirectory() as td:
         check("audit-trims-oversized-existing-log", legacy_path.stat().st_size <= 400)
         ccr_v2.close(dir=Path(td))
 
+# `status` must quote both windows: the usage window (intake denominator,
+# passthrough rows included) and the all-time audit (compressed payloads only).
+# Reporting the audit total as "recent window" contradicted `usage` by ~4.75x.
+with tempfile.TemporaryDirectory() as td:
+    from pathlib import Path as _SP
+    from unittest.mock import patch as _spatch
+    _audit = _SP(td) / "audit.jsonl"
+    _usage = _SP(td) / "usage.jsonl"
+    _audit.write_text(chr(10).join(json.dumps(r) for r in (
+        {"tool": "terminal", "before_chars": 1000, "saved_chars": 500},
+        {"tool": "terminal", "before_chars": 500, "saved_chars": 100},
+    )), encoding="utf-8")
+    _usage.write_text(chr(10).join(json.dumps(r) for r in (
+        {"hook": "terminal", "tool": None, "gate": "ok", "before": 1000, "after": 500, "saved": 500},
+        {"hook": "terminal", "tool": None, "gate": "passthrough_small", "before": 2000, "after": 2000, "saved": 0},
+    )), encoding="utf-8")
+    with (
+        _spatch.object(plugin, "_audit_path", return_value=_audit),
+        _spatch.object(plugin, "_usage_path", return_value=_usage),
+        _spatch.object(ccr, "default_dir", return_value=_SP(td)),
+    ):
+        _st = plugin._handle_ts_command("status")
+    check("status-quotes-usage-window", "usage window" in _st and "500 of 3,000 chars saved" in _st)
+    check("status-window-includes-passthrough-intake", "1,000 of" not in _st)
+    check("status-quotes-all-time-audit", "2 transforms logged (all-time audit" in _st and "~600 chars saved" in _st)
+    check("status-drops-recent-window-label", "recent window" not in _st)
+    ccr_v2.close(dir=_SP(td))
 # Usage log: every gate incl. non-ok, both hook shapes, retrieve hits, rotation.
 with tempfile.TemporaryDirectory() as td:
     from pathlib import Path as _P
