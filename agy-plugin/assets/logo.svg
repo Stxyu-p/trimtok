@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Trimtok">
+  <rect x="4" y="4" width="120" height="120" rx="26" fill="#0f1720"/>
+  <rect x="4" y="4" width="120" height="120" rx="26" fill="none" stroke="#22d3ee" stroke-opacity="0.35" stroke-width="2"/>
+  <g stroke="#22d3ee" stroke-width="6" stroke-linecap="round">
+    <path d="M34 34h60"/>
+    <path d="M34 50h44"/>
+    <path d="M34 66h28"/>
+  </g>
+  <path d="M34 82h22" stroke="#22d3ee" stroke-opacity="0.35" stroke-width="6" stroke-linecap="round"/>
+  <path d="M34 94h12" stroke="#22d3ee" stroke-opacity="0.18" stroke-width="6" stroke-linecap="round"/>
+  <path d="M74 74l20 20M94 74l-20 20" stroke="#f8e081" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="84" cy="84" r="5" fill="#f8e081"/>
+</svg>

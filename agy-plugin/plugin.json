@@ -1,0 +1,18 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "trimtok",
+  "displayName": "Trimtok",
+  "version": "5.9.8",
+  "description": "Deterministic, lossless-retrievable context compression: noisy terminal output is compressed in-flight and the raw original stays in CCR for on-demand retrieval.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Show trimtok savings for the last 7 days",
+    "Compress this file and summarize its structure",
+    "Run trimtok doctor and fix anything broken"
+  ],
+  "author": {
+    "name": "Chok"
+  },
+  "license": "MIT",
+  "keywords": ["compression", "tokens", "context", "telemetry", "ccr"]
+}
