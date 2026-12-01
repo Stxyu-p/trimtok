@@ -44,7 +44,7 @@ trimtok doctor --json
 
 **Supported clients:** Claude Code, Claude Desktop, Cursor, Windsurf, VS Code (Copilot), Codex CLI, Gemini CLI, Antigravity, OpenCode, Cline, and **Hermes Agent**.
 
-> **Hooks vs. MCP:** `trimtok install` registers **5 MCP tools** (`trimtok_compress_terminal`, `trimtok_compress_tool`, `trimtok_retrieve`, `trimtok_exec`, `trimtok_status` with `action="doctor"`) across all 11 clients so the model can compress, retrieve, compute, and run health diagnostics on demand. Automatic in-path compression and write-safety guarding run natively through **Hermes** hooks; on any other host, use `trimtok wrap` or `trimtok mcp-proxy` for automatic in-path filtering. Full wiring guide: **[docs/INSTALL.md](docs/INSTALL.md)**.
+> **Hooks vs. MCP:** `trimtok install` registers **5 MCP tools** (`trimtok_compress_terminal`, `trimtok_compress_tool`, `trimtok_retrieve`, `trimtok_exec`, `trimtok_status` with `action="doctor"`) across all 11 clients so the model can compress, retrieve, compute, and run health diagnostics on demand. Automatic in-path compression and write-safety guarding run natively through **Hermes** hooks and the bundled **Antigravity** hook plugin; on any other host, use `trimtok wrap` or `trimtok mcp-proxy` for automatic in-path filtering. Full wiring guide: **[docs/INSTALL.md](docs/INSTALL.md)**.
 
 ---
 
@@ -53,13 +53,14 @@ trimtok doctor --json
 | Workload | Mechanism | What Stays Intact |
 | :--- | :--- | :--- |
 | **Repeated tests & builds** (`pytest`, `cargo test`, `unittest`) | Cross-turn stateful delta (`[tt:delta]`) & passing-test folding | Every failing test, active error (`STILL FAILING`), new/resolved diff, and summary |
-| **Source code files** (`read_file`) | Line-anchored AST skeletonizer (stdlib `ast` + optional Tree-sitter) & 512 KB large-file pointer | All imports, classes, signatures, docstrings, causal traceback hotspot functions, and `LINE\|` patch offsets |
+| **Source code files** (`read_file`) | Line-anchored AST skeletonizer (stdlib `ast` + optional Tree-sitter), 512 KB `file_large_pointer`, and `lockfile` collapse | Verbatim targeted slices & files below skeleton threshold, imports, classes, signatures, docstrings, causal hotspot functions, and `LINE\|` patch offsets |
 | **Tracebacks & error loops** | Framework frame pruning + fault-signature folding | Entry point, user project frames, exact crash site, first/last occurrence + `[template ×N]` |
 | **`grep` / `rg` & `search_files`** | File-grouped hit folding & shared directory `@prefix` compression | First/last hits, symbol definitions, error lines, and exact file paths |
-| **JSON arrays & envelopes** | Lossless TOON v2 tables (uniform & merged-schema) + envelope unwrapping | Round-trip verified equality; sibling metadata keys unchanged |
+| **JSON arrays & envelopes** | Unified lossless TOON v2 (`uniform` → `merged` → `buckets`, shortest verified form) + envelope unwrapping across arrays, objects & `.json` files | Round-trip verified equality; sibling metadata keys unchanged |
+| **Skills & catalogues** (`skills_list`, `skill_view`) | Pickable index (`skills_list_index`), repeat session cache (`skill_cache_hit` / `skills_list_cache_hit`), and metadata-only cold clean (`skill_clean`) | Full SOP instructions, rules, examples, and `#ref` to full catalogue |
 | **Web pages & search** (`web_extract`, `web_search`, `browser_exec`) | Tiered markdown de-bloating, tracking-URL stripping, snippet trimming | Headings, tables, fenced code blocks, titles, clean URLs, and `#ref` to full text |
 | **Giant blobs & wide lines** | `pointer_large` (1–4 line blobs) & wide-line folding (`>= 500` chars) | Head/tail slices for shape, mid-line fault signals, and full byte-identical `#ref` |
-| **Noisy CLI output** (`git`, `ls`, `npm`, `pip`, `find`, `docker ps`) | Command-specific filters & zero-exit install collapse | Counts, ranges, summaries, and full original in CCR |
+| **Noisy CLI output** (`git log`/`status`/`push`/`fetch`, `ls`, `npm`, `pnpm`, `yarn`, `pip`, `find`, `docker ps`/`pull`) | Unified `cmd_filter` command-family summaries | Counts, ranges, summaries, and full original in CCR behind `#ref` |
 | **System prompts & MCP schemas** | `trimtok map`, `trimtok mcp-proxy`, `trimtok kv-lock` | Budgeted symbol map, allow/deny filtered tool schemas, KV-cache-stable prompt prefix |
 
 <a id="verified-benchmarks"></a>
@@ -69,11 +70,12 @@ Numbers from different populations are never mixed:
 
 | Suite | Metric | Verified Result |
 | :--- | :--- | :--- |
-| **32-payload honesty audit** (`eval/audit_honesty.py`) | Proven vs. claimed reduction | **72.53%** (`823,487 / 1,135,441 chars`), **0 unproven chars** |
-| **32-payload timed gate run** (`eval/eval_real.py`) | Gate contract & latency guard | **0 gate failures**, **72.53%** reduction, **p95 67.4 ms** under the `200 ms` deadline |
-| **Fix-locate benchmark** (`eval/fix_accuracy.py`) | Bug still locatable after folding | **8 / 8 (100%)** at **53.9% token reduction** (`59,609 → 27,463 tok`) |
-| **Decision equivalence** (`eval/decision_eval.py`) | Critical action tokens retained | **9 / 9 (100%)** across 3 scenarios (`91.2%` mean reduction) |
-| **Adversarial fuzzing** (`eval/fuzz_adversarial_1000.py`) | 1,000 hostile vectors | **1,000 / 1,000**, **0 exceptions**, **0% payload inflation** |
+| **32-payload honesty audit** (`eval/audit_honesty.py`) | Proven vs. claimed reduction | **72.53%** (`823,487 / 1,135,441 chars`), **0 unproven chars**, **0 silent line loss** |
+| **32-payload timed gate run** (`eval/eval_real.py`) | Gate contract & latency guard | **0 gate failures**, **72.53%** reduction, **p95 119.6 ms** under the `200 ms` deadline |
+| **Fix-locate benchmark** (`eval/fix_accuracy.py`) | Bug still locatable after folding | **8 / 8 (100%)** at **52.7% token reduction** (`57,535 → 27,213 tok`) |
+| **Decision equivalence** (`eval/decision_eval.py`) | Critical action tokens retained | **9 / 9 (100%)** across 3 scenarios (**70.3%** mean reduction: `91.2%` / `98.2%` / `21.5%`) |
+| **Adversarial torture suite** (`eval/eval_sadist_suite.py`) | 12 hostile attack vectors | **12 / 12 (100%)** (NUL/surrogates, fake sentinels, 500 KB single-line, 100-col TOON, deep AST, 15-thread WAL concurrency, 40 ms deadline, byte-exact roundtrips) |
+| **Regression suite** (`pytest` / `unittest`) | Automated unit & contract tests | **379 pytest** / **261 unittest** passing (**0 failures**) |
 
 > Instruction playbooks (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) deliberately pass through verbatim at 0% (`gate=passthrough_policy`) so agents never mistake compressed stubs for authoritative instructions. Inspect your own live savings anytime with `trimtok gain`.
 
@@ -91,10 +93,10 @@ Numbers from different populations are never mixed:
   Tier 1: In-Process Hot Path (Deterministic, Fail-Open 200 ms Guard)
   ├── 0. Content Policy Gate  (secrets, security configs, edit patches -> verbatim)
   ├── 1. Cross-Turn Delta     ([tt:delta] on repeated commands, auto re-anchoring)
-  ├── 2. Command & Search     (git/npm/pip/docker filters, grep hit grouping)
+  ├── 2. Command & Search     (git/npm/pnpm/yarn/pip/docker filters, grep/search_files grouping)
   ├── 3. Tracebacks & Logs    (frame pruning, fault folding, wide-line folding)
-  ├── 4. Structured Data      (Lossless TOON v2, JSON envelope unwrapping)
-  └── 5. Code & Web Intake    (AST skeleton + hotspots, 512 KB cap, web de-bloat)
+  ├── 4. Structured Data      (Unified TOON v2 uniform/merged/buckets, JSON envelopes)
+  └── 5. Code, Skills & Web   (AST skeleton + hotspots, 512 KB cap, skill index/cache, web de-bloat)
                                 │
                 ┌───────────────┴───────────────┐
                 ▼                               ▼
@@ -106,7 +108,8 @@ Numbers from different populations are never mixed:
 
 ### Core Guarantees
 
-- **Zero Data Loss (`#ref`):** Every folded payload writes its exact bytes to SQLite WAL + Zstandard before shipping a `#c...` marker. If the store write fails, trimtok fails open and returns the raw output — never a dead pointer.
+- **Zero Data Loss (`#ref`):** Every folded payload writes its exact bytes to SQLite WAL + Zstandard (7-day / `168 h` default TTL) before shipping a `#c...` marker. If the store write fails, trimtok fails open and returns the raw output — never a dead pointer; on compaction, expired tail refs are tagged `#cXXX(expired)` so stale pointers never mislead the model.
+- **Factual Integrity:** UUIDs, session IDs, and timestamps remain verbatim (no volatile rewriting); cold `read_file` payloads below the skeleton threshold stay untouched without silent line drops; net-gain and prose keep floors prevent header overhead from erasing small savings.
 - **Write-Safety Guardrail (`guard-check` + `pre_tool_call`):** Blocks agents from writing persisted `[tt:...]` / `#ref` compression stubs back into source files or skill playbooks (`write_file`, `patch`, `edit_file`, `skill_manage`), and scans repositories or skill vaults via `trimtok guard-check <path> --json`.
 - **Policy-Protected by Default:** Credentials (`.env`, `*.pem`, `*.key`, AWS/GitHub/OpenAI/Slack/JWT tokens — scanned at both head and tail), security-policy files, instruction documents (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), and edit/patch payloads stay byte-exact (`gate=passthrough_policy`).
 - **Causal Hotspots:** When a terminal run fails with a traceback, trimtok remembers `(file, line)` per session and keeps the failing function verbatim on the next `read_file` while folding unrelated helpers.
@@ -166,7 +169,7 @@ trimtok guard-check ~/.agents/skills --json       # Scan files/vaults for persis
 trimtok status                                    # Vault size, chunk count, recent savings
 trimtok gain --days 7                             # Savings by shape/tool/cmd + retrieve & exec stats
 trimtok discover                                  # Surface high-volume, low-savings bottlenecks
-trimtok purge --older-than 24 --max-mb 50         # Age purge + LRU size ceiling
+trimtok purge --older-than 168 --max-mb 50        # Age purge (default 7d) + LRU size ceiling
 ```
 
 ---
@@ -204,24 +207,27 @@ plugins:
         toon_mode: auto          # auto | always | never
         model_family: ""         # e.g. claude, gpt, qwen (empty keeps TOON on)
         policy_enabled: true
-        write_guard_enabled: true
+        allow_stub_write: false
         adaptive_enabled: true
         mask_enabled: true
         mask_keep_turns: 2
-        ccr_ttl_hours: 24
+        ccr_ttl_hours: 168       # 7 days
         ccr_max_bytes: 52428800  # 50 MB (payload + FTS5 index)
         ccr_max_entries: 1000
         exclude_commands: []
         exclude_tools: []
 
-# Optional: replace lossy LLM history summarization with deterministic zero-loss CCR stashing
+# Optional: replace lossy LLM history summarization with deterministic 3-layer CCR compaction
 context:
   engine: "trimtok"
 ```
 
-When `context.engine: "trimtok"` is enabled, head goals and recent turns stay verbatim while large fault-free middle tool results move into CCR behind a 1-line stub with tool name + 80-char first-line preview (`Preview: ...`).
+When `context.engine: "trimtok"` is enabled, trimtok runs a **3-Layer Hybrid Compaction + Factual Spine** engine with zero LLM calls:
+- **Tier 0 (`prune_tool_results_only`):** Proactively stashes old tool results into CCR with Ghost-Skill reload markers for pruned `skill_view` payloads.
+- **Tier 1 (`compress` fast pass):** Applies a per-tool stash policy derived from measured re-call rates — never stashing high-recall tools (`web_search`, `web_extract`, `memory_*`, `skills_list`, `vision_analyze`) and enforcing higher size multiples for `read_file`, `search_files`, and `skill_view`.
+- **Tier 2 (`compress` deep pass) & Tier 3 (Anti-Thrash):** Drops stale assistant reasoning (keeps last 2 assistant turns), tags unresolvable tail refs as `#cXXX(expired)`, runs session-scoped CCR FTS5 auto-recall, builds an offline deterministic checkpoint carrying a **factual spine** (most-recent user requests, file paths from both tool arguments and content, `## Key Values`, and error lines), and guards against compaction loops.
 
-**In-chat slash commands:** `/trimtok status` · `/trimtok usage` · `/trimtok gain` · `/trimtok discover` · `/trimtok recall <#ref> [section]` · `/trimtok purge`
+**In-chat slash commands:** `/trimtok status` · `/trimtok stats` · `/trimtok doctor` · `/trimtok usage` · `/trimtok gain` · `/trimtok discover` · `/trimtok recall <#ref> [section]` · `/trimtok purge`
 
 ---
 
@@ -237,7 +243,10 @@ python eval/eval_real.py               # 32-payload fixed corpus (live 200 ms de
 python eval/audit_honesty.py           # Recomputes claimed vs. proven chars from CCR
 python eval/fix_accuracy.py            # LOCATE accuracy over real modules (no LLM needed)
 python eval/decision_eval.py           # Decision-equivalence gate
-python eval/fuzz_adversarial_1000.py   # 1,000 hostile vector fuzz suite
+python eval/eval_sadist_suite.py       # 12 adversarial torture vectors
+python eval/retention_bench.py         # Per-payload factual anchor survival
+python eval/engine_bench.py            # Context-engine compaction factual retention
+python scripts/noise_report.py         # Live Hermes noise taxonomy, re-call rate & mechanism scoreboard
 ```
 
 ---
