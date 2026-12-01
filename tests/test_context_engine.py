@@ -526,5 +526,51 @@ class TestReasoningDrop(unittest.TestCase):
         self.assertEqual(engine.compression_count, 1)
 
 
+class TestCheckpointFacts(unittest.TestCase):
+    """The checkpoint must carry the factual spine: paths, values, recent requests."""
+
+    def _transcript(self, n_user=12):
+        msgs = [{"role": "system", "content": "sys"}]
+        for i in range(n_user):
+            msgs.append({"role": "user", "content": f"request number {i} please do the thing"})
+            msgs.append({"role": "assistant", "content": "", "tool_calls": [
+                {"id": f"c{i}", "type": "function",
+                 "function": {"name": "terminal", "arguments": "{}"}}]})
+            msgs.append({"role": "tool", "tool_name": "terminal", "tool_call_id": f"c{i}",
+                         "content": f"editing src/module_{i}.py\nwrote 12,345 chars to disk\n" * 40})
+        msgs.append({"role": "assistant", "content": "done"})
+        msgs.append({"role": "user", "content": "latest ask"})
+        return msgs
+
+    def _checkpoint(self, engine, msgs, current_tokens):
+        out = engine.compress(msgs, current_tokens=current_tokens)
+        ck = [m for m in out if m.get("_compressed_summary")]
+        self.assertTrue(ck, "compaction must produce a checkpoint")
+        return ck[0]["content"]
+
+    def test_checkpoint_carries_paths_values_and_errors(self):
+        engine = TrimtokContextEngine(context_length=4_000, threshold_percent=0.5, target_ratio=0.4)
+        ck = self._checkpoint(engine, self._transcript(), 20_000)
+        self.assertIn("## Workspace Activity", ck)
+        self.assertIn(".py", ck)
+        self.assertIn("## Key Values", ck)
+        self.assertIn("12,345 chars", ck)
+
+    def test_recent_requests_win_over_old_ones(self):
+        engine = TrimtokContextEngine(context_length=4_000, threshold_percent=0.5, target_ratio=0.4)
+        ck = self._checkpoint(engine, self._transcript(), 20_000)
+        self.assertIn("request number 11", ck)      # newest kept
+        self.assertNotIn("request number 0 ", ck)   # oldest dropped
+
+    def test_error_lines_reach_the_checkpoint(self):
+        engine = TrimtokContextEngine(context_length=4_000, threshold_percent=0.5, target_ratio=0.4)
+        msgs = self._transcript(6)
+        msgs.insert(10, {"role": "tool", "tool_name": "terminal", "tool_call_id": "cx",
+                         "content": "Traceback (most recent call last):\nValueError: boom in handler\n"})
+        ck = self._checkpoint(engine, msgs, 20_000)
+        self.assertIn("## Errors Observed", ck)
+        self.assertIn("ValueError: boom", ck)
+
+
 if __name__ == "__main__":
     unittest.main()

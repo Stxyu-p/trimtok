@@ -4,6 +4,23 @@ All notable changes to trimtok are documented here.
 
 ## [Unreleased]
 
+### Fixed (context engine — the checkpoint now carries the facts)
+- **Measured before/after compaction, first time.** `eval/engine_bench.py` takes anchors a
+  later turn needs (paths, long identifiers, quantities, error lines, user request lines),
+  compacts a real transcript, and asks where each anchor landed: tail / checkpoint / ref /
+  lost. Baseline on 5 sessions: **tail 24.6%, checkpoint 2.3%, ref 72.8%, lost 0.3%** —
+  i.e. compaction kept ~1 fact in 40 in view and pushed 73% behind a retrieve the agent
+  almost never makes.
+- **Checkpoint carries the factual spine.** Paths are now also harvested from tool *content*
+  (not just tool-call arguments), quantities get a `## Key Values` section, and every
+  section keeps the **most recent** entries instead of the first ones (user requests were
+  keeping the 8 oldest turns and dropping the newest).
+  After: **checkpoint 2.3% -> 10.2%**, user-request retention in the checkpoint
+  **17.5% -> 63.2%** (and its ref-rate 49.1% -> 7.0%), quantities 0.5% -> 9.4%,
+  paths 1.2% -> 5.5%, lost unchanged at 0.3%.
+  Cost: compression moved 92.9%->92.5%, 91.3%->90.9%, 90.2%->89.6%, 96.8%->96.5%
+  (≤0.8pp) for 4.4x more facts kept in view.
+
 ### Added
 - **`eval/retention_bench.py` — does the fact survive, not the char count.** For real tool
   payloads it picks anchor facts a task could hinge on (mid line, last line, error line,

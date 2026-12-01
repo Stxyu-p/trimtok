@@ -62,6 +62,8 @@ _MAX_PRUNED_SKILL_MARKERS = 20
 
 _REF_RE = re.compile(r"(?<![0-9A-Za-z])#c[0-9a-zA-Z]{1,16}\b")
 _PATH_RE = re.compile(r"(?:[A-Za-z]:\\|/)?[\w./\\-]+\.(?:py|ts|tsx|js|jsx|json|yaml|yml|md|toml|sql|sh|ps1|rs|go)")
+# Quantities the checkpoint must keep visible (counts, durations, sizes, ratios).
+_QTY_RE = re.compile(r"\b\d[\d,]{2,}\s?(?:chars|tokens|ms|s|%|KB|MB|GB|lines|rows|events|fails)\b")
 _BACKTICK_RE = re.compile(r"`([^`\n]{3,64})`")
 _IDENT_RE = re.compile(r"\b(?:[a-z]+_[a-z0-9_]{2,}|[A-Z][a-z]+[A-Z][A-Za-z0-9]*|[A-Z]{2,}_[A-Z0-9_]+)\b")
 _HTML_TAG_RE = re.compile(r"</?b>")
@@ -1235,6 +1237,7 @@ class TrimtokContextEngine(ContextEngine):
         tools_used: list[str] = []
         paths_seen: list[str] = []
         fault_lines: list[str] = []
+        key_values: list[str] = []
         refs_seen: list[str] = []
 
         for msg in middle:
@@ -1248,12 +1251,12 @@ class TrimtokContextEngine(ContextEngine):
 
             if role == "user" and text.strip():
                 snippet = self._preview_line(text, max_chars=160)
-                if snippet and snippet not in user_goals and len(user_goals) < 8:
+                if snippet and snippet not in user_goals and len(user_goals) < 40:
                     user_goals.append(snippet)
             elif role == "assistant":
                 if text.strip():
                     snippet = self._preview_line(text, max_chars=160)
-                    if snippet and snippet not in assistant_notes and len(assistant_notes) < 8:
+                    if snippet and snippet not in assistant_notes and len(assistant_notes) < 40:
                         assistant_notes.append(snippet)
                 for tc in msg.get("tool_calls") or []:
                     if isinstance(tc, dict):
@@ -1270,12 +1273,21 @@ class TrimtokContextEngine(ContextEngine):
                                 refs_seen.append(ref)
             elif role == "tool" and text:
                 for idx, ln in enumerate(text.splitlines()):
-                    if idx >= 400 or len(fault_lines) >= 8:
+                    if idx >= 400 or len(fault_lines) >= 40:
                         break
                     if is_important(ln):
                         clean = " ".join(ln.strip().split())[:160]
                         if clean and clean not in fault_lines:
                             fault_lines.append(clean)
+                # The checkpoint must carry the factual spine, not just prose:
+                # measured tail 24.6% / checkpoint 2.3% / ref 72.8% without this.
+                for p in _PATH_RE.findall(text):
+                    if p not in paths_seen and len(paths_seen) < 16:
+                        paths_seen.append(p)
+                for q in _QTY_RE.findall(text):
+                    clean_q = q.strip()
+                    if clean_q not in key_values and len(key_values) < 8:
+                        key_values.append(clean_q)
 
         sections: list[str] = []
         if focus_topic:
@@ -1296,6 +1308,8 @@ class TrimtokContextEngine(ContextEngine):
             sections.append("## Workspace Activity\n" + "\n".join(bits))
         if fault_lines:
             sections.append("## Errors Observed\n" + "\n".join(f"- {f}" for f in fault_lines))
+        if key_values:
+            sections.append("## Key Values\n" + "\n".join(f"- {v}" for v in key_values))
         if refs_seen:
             sections.append("## Retrievable CCR Refs\n- " + ", ".join(refs_seen))
         return "\n\n".join(sections) if sections else "## Summary\n- Earlier conversation turns compacted."
