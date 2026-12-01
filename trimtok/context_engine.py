@@ -78,6 +78,10 @@ _NEVER_STASH_TOOLS = frozenset({
     "skills_list", "vision_analyze",
 })
 _STASH_SIZE_MULTIPLE = {"skill_view": 6, "read_file": 4, "search_files": 4}
+# Past reasoning is 40.6% of the active transcript (22.4M of 55.2M chars) and no
+# provider needs it re-sent; DeepSeek-style APIs reject it outright. Keep the
+# current tool loop's thinking, drop the rest.
+_REASONING_KEEP_TURNS = 2
 _STRUCTURAL_BACKOFF_S = 60.0
 _ANTI_THRASH_RECOVERY_S = 300.0
 _ANTI_THRASH_STRIKES = 2
@@ -659,6 +663,8 @@ class TrimtokContextEngine(ContextEngine):
         if not messages:
             return []
 
+        messages, reasoning_dropped = self._drop_old_reasoning(messages)
+
         if force:
             self._structural_no_op_backoff_until = 0.0
             self._structural_no_op_msg_count = 0
@@ -700,7 +706,7 @@ class TrimtokContextEngine(ContextEngine):
         )
 
         final_msgs = tier1_msgs
-        compacted = tier1_changes > 0
+        compacted = tier1_changes > 0 or reasoning_dropped > 0
         tier2_msgs: Optional[list[dict[str, Any]]] = None
         tier2_state = "not_needed"
 
@@ -740,6 +746,7 @@ class TrimtokContextEngine(ContextEngine):
                 "tier2_needed": bool(needs_tier2),
                 "tier2_window": [t2_head, t2_tail],
                 "tier2_state": tier2_state,
+                "reasoning_dropped_chars": reasoning_dropped,
             }
             logger.info(
                 "trimtok compaction produced no change: %s",
@@ -809,6 +816,34 @@ class TrimtokContextEngine(ContextEngine):
                 new = new.replace(ref, f"{ref}(expired)")
             out.append({**msg, "content": new} if new != content else msg)
         return out
+
+    def _drop_old_reasoning(
+        self, messages: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Drop reasoning from all but the last `_REASONING_KEEP_TURNS` assistant turns.
+
+        Measured: 40.6% of active transcript chars are the model's own past thinking.
+        Conclusions live in assistant content and tool results, so the chain is dead
+        weight on every re-send; the current tool loop keeps its own reasoning.
+        """
+        idx = [
+            i for i, m in enumerate(messages)
+            if isinstance(m, dict)
+            and m.get("role") == "assistant"
+            and (m.get("reasoning") or m.get("reasoning_content"))
+        ]
+        if len(idx) <= _REASONING_KEEP_TURNS:
+            return messages, 0
+        drop = set(idx[: -_REASONING_KEEP_TURNS])
+        out: list[dict[str, Any]] = []
+        dropped = 0
+        for i, m in enumerate(messages):
+            if i in drop:
+                dropped += len(m.get("reasoning") or "") + len(m.get("reasoning_content") or "")
+                out.append({k: v for k, v in m.items() if k not in ("reasoning", "reasoning_content")})
+            else:
+                out.append(m)
+        return out, dropped
 
     def _arm_structural_backoff(self, msg_count: int) -> None:
         self._structural_no_op_msg_count = msg_count

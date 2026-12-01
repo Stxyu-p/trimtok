@@ -490,5 +490,41 @@ class TestStashPolicy(unittest.TestCase):
         self.assertIsNotNone(engine._stash_tool_content({"name": "terminal"}, "x" * 3_000))
 
 
+class TestReasoningDrop(unittest.TestCase):
+    """Past reasoning is 40.6% of the active transcript; only the live loop needs it."""
+
+    def _msgs(self, turns=6, rchars=4000):
+        msgs = [{"role": "system", "content": "sys"}, {"role": "user", "content": "go"}]
+        for i in range(turns):
+            msgs.append({"role": "assistant", "content": f"answer {i}",
+                         "reasoning": f"thinking {i} " + "x" * rchars})
+            msgs.append({"role": "user", "content": f"next {i}"})
+        return msgs
+
+    def test_old_reasoning_is_dropped_tail_kept(self):
+        engine = TrimtokContextEngine(context_length=200_000, threshold_percent=0.5)
+        msgs = self._msgs()
+        out = engine.compress(msgs, force=True)
+        kept = [m for m in out if m.get("reasoning")]
+        self.assertEqual(len(kept), 2)
+        self.assertEqual(kept[-1]["content"], "answer 5")
+        # conclusions survive
+        self.assertIn("answer 0", json.dumps(out))
+
+    def test_short_history_keeps_every_reasoning(self):
+        engine = TrimtokContextEngine()
+        msgs = self._msgs(turns=2)
+        out = engine.compress(msgs, force=True)
+        self.assertEqual(len([m for m in out if m.get("reasoning")]), 2)
+
+    def test_reasoning_drop_alone_counts_as_compaction(self):
+        engine = TrimtokContextEngine(context_length=200_000, threshold_percent=0.5)
+        msgs = self._msgs(turns=6)
+        before = json.dumps(msgs)
+        out = engine.compress(msgs, current_tokens=5000)
+        self.assertNotEqual(json.dumps(out), before)
+        self.assertEqual(engine.compression_count, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

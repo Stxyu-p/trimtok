@@ -4,6 +4,17 @@ All notable changes to trimtok are documented here.
 
 ## [Unreleased]
 
+### Fixed (context engine — the largest noise class, measured)
+- **Drop past reasoning.** Measured across the live transcript: **reasoning = 22.4M chars,
+  40.6% of all active text** (6.6M in the 30 most recent sessions alone), and the engine
+  never dropped any of it — every turn re-sent the model's own past chain-of-thought. No
+  provider needs it back (DeepSeek-style APIs reject `reasoning_content` on re-send); the
+  conclusions live in assistant content and tool results.
+  Now `_drop_old_reasoning()` keeps the last 2 assistant turns' reasoning (the live tool
+  loop may need its own thinking) and drops the rest.
+  Measured on three real transcripts: **2,255,873 -> 98,489 tokens (95.6%, was 94.6%)**,
+  residual reasoning 181,632 -> 14,630 chars. Worst session 90.8% -> 93.7%.
+
 ### Fixed (context engine — measured on tool-call behaviour, not chars)
 - **Per-tool stash policy.** A stashed result the model still needs costs a full re-call.
   Measured across 28 real sessions (11,587 tool calls, 80.7% exact repeats): a first call
