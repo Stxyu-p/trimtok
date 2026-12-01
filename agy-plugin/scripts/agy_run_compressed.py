@@ -18,6 +18,11 @@ import time
 
 MIN_CHARS = int(os.environ.get("TRIMTOK_AGY_MIN_CHARS", "2048") or 2048)
 
+# Keep AGY's CCR + usage telemetry in its own sandbox-writable vault; never
+# fall through to Hermes's ~/.trimtok just because the hook process lacks env.
+AGY_TRIMTOK_DIR = r"C:\Users\gugmn\.gemini\antigravity\brain\trimtok_ccr"
+os.environ.setdefault("TRIMTOK_DATA_DIR", AGY_TRIMTOK_DIR)
+
 
 def _command_name(script_text: str) -> str:
     for line in script_text.splitlines():

@@ -97,7 +97,14 @@ def main() -> int:
             return 0
         args = call.get("args") or {}
         command = _strip(args.get("CommandLine"))
-        cwd = _strip(args.get("Cwd")) or str(data.get("workspacePaths") or [""])[0] or os.getcwd()
+        cwd = _strip(args.get("Cwd"))
+        if not cwd:
+            paths = data.get("workspacePaths") or []
+            if isinstance(paths, (list, tuple)) and paths:
+                cwd = _strip(paths[0])
+            elif isinstance(paths, str):
+                cwd = _strip(paths)
+        cwd = cwd if cwd and pathlib.Path(cwd).is_dir() else os.getcwd()
         if (
             not command
             or len(command) > MAX_CMD
