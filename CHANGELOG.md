@@ -5,6 +5,13 @@ All notable changes to trimtok are documented here.
 ## [Unreleased]
 
 ### Added
+- **`eval/retention_bench.py` — does the fact survive, not the char count.** For real tool
+  payloads it picks anchor facts a task could hinge on (mid line, last line, error line,
+  a long identifier), compresses through the real entry points at production settings, and
+  classifies each anchor `verbatim` (free) / `in_ref` (costs one retrieve turn) / `lost`
+  (unrecoverable). Reading on 250 payloads / 502 anchors: **verbatim 99.0%, in_ref 1.0%,
+  lost 0.0%**. Two bench bugs were caught by its own tests: a double `#` when resolving
+  refs, and a regex too narrow for short aliases like `#c1`.
 - **`scripts/noise_report.py` — the honest scoreboard.** Three populations, never mixed:
   noise inventory by class (reasoning share, mechanical redundancy: duplicate/template lines,
   JSON indentation + repeated keys, install noise, ANSI/progress), tool-call behaviour
