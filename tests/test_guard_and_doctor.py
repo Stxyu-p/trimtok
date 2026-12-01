@@ -37,7 +37,24 @@ class _DummyCtx:
         self.commands[name] = fn
 
 
+def _reset_hook_ctx() -> None:
+    """Drop the registered ctx after a test.
+
+    `trimtok.register(_DummyCtx({"enabled": False}))` used to leak: every later
+    hook call saw enabled=False, so test_map_root failed only in a full-suite run.
+    """
+    for fn in (
+        trimtok._on_pre_tool_call, trimtok._pre_llm_call, trimtok._on_transform,
+        trimtok._on_tool_result, trimtok._on_post_llm, trimtok._handle_retrieve,
+        trimtok._handle_exec,
+    ):
+        fn._ctx = None
+
+
 class TestGuardAndPolicy(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(_reset_hook_ctx)
+
     def test_instruction_files_passthrough_policy(self):
         big_skill = "# Skill\n\n" + ("Detailed workflow rule line.\n" * 160)
         for p in (
@@ -181,6 +198,9 @@ class TestBase62CcrAndSkeletonFixes(unittest.TestCase):
 
 
 class TestHooksMcpDoctorCli(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(_reset_hook_ctx)
+
     def test_excluded_command_and_pre_llm_enabled_flag(self):
         ctx = _DummyCtx({
             "enabled": True,
