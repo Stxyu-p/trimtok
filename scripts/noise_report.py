@@ -108,6 +108,7 @@ def behaviour(cur: sqlite3.Cursor, sessions: list[str]) -> dict:
     """Repeated calls, and whether a stub precedes a re-call."""
     stat = collections.Counter()
     per_tool = collections.defaultdict(collections.Counter)
+    stubs_by_tool = collections.Counter()
     near_dup = 0
     for sid in sessions:
         rows = cur.execute("""select role, content, tool_calls, tool_name, tool_call_id
@@ -142,10 +143,13 @@ def behaviour(cur: sqlite3.Cursor, sessions: list[str]) -> dict:
             body, tool = results.get(cid, ("", name))
             kind = "stub" if STUB.search(body[:200]) else ("marked" if MARKED.search(body[:400]) else "plain")
             stat[f"first_{kind}"] += 1
+            if kind == "stub":
+                stubs_by_tool[tool] += 1
             if counts[key] > 1:
                 stat[f"repeat_after_{kind}"] += 1
                 per_tool[tool][kind] += 1
-    return {"stat": stat, "per_tool": per_tool, "near_dup": near_dup}
+    return {"stat": stat, "per_tool": per_tool, "stubs_by_tool": stubs_by_tool,
+            "near_dup": near_dup}
 
 
 def trimtok_usage(home: Path) -> dict:
@@ -226,9 +230,15 @@ def main(argv: list[str]) -> int:
         if n:
             print(f"  re-called after {kind:6} {r:>6} / {n:<6} = {100*r/n:5.1f}%")
     print(f"  near-dup assistant replies (jaccard>0.7): {beh['near_dup']}")
+    if beh["stubs_by_tool"]:
+        print("  stubs by tool:      " + ", ".join(
+            f"{k}={v}" for k, v in beh["stubs_by_tool"].most_common(5)))
     if beh["per_tool"]:
-        worst = sorted(beh["per_tool"].items(), key=lambda kv: -sum(kv[1].values()))[:5]
-        print("  stubs by tool: " + ", ".join(f"{k}={sum(v.values())}" for k, v in worst))
+        rec = collections.Counter()
+        for tool, kinds in beh["per_tool"].items():
+            rec[tool] = kinds.get("stub", 0)
+        print("  re-calls after a stub, by tool: " + ", ".join(
+            f"{k}={v}" for k, v in rec.most_common(5) if v))
 
     print("\n== 3. TRIMTOK ==")
     print(f"  compress events  {use['events']:>12,}")
