@@ -23,6 +23,11 @@ import threading
 import time
 from typing import Any, Optional
 
+try:
+    from .ccr import DEFAULT_TTL_HOURS as _DEFAULT_TTL_HOURS
+except ImportError:  # flat layout (tests import modules directly)
+    from ccr import DEFAULT_TTL_HOURS as _DEFAULT_TTL_HOURS  # type: ignore
+
 logger = logging.getLogger("trimtok.context_engine")
 
 try:
@@ -64,6 +69,7 @@ _CHECKPOINT_FOOTER_RE = re.compile(r"\n*\[tt:checkpoint [^\]]+\]\s*$")
 _RECALL_MARKER = "[tt:recall"
 _MAX_RECALL_HITS = 3
 _MAX_RECALL_TERMS = 4
+_MAX_REF_CHECKS = 400  # distinct refs checked per compaction (SQLite lookup each)
 _STRUCTURAL_BACKOFF_S = 60.0
 _ANTI_THRASH_RECOVERY_S = 300.0
 _ANTI_THRASH_STRIKES = 2
@@ -193,7 +199,7 @@ def _put_ccr(
     *,
     max_entries: int = 1000,
     max_bytes: int = 52_428_800,
-    ttl_hours: int = 24,
+    ttl_hours: int = _DEFAULT_TTL_HOURS,
 ) -> str:
     """Store payload in CCR fail-open; return '' on any error."""
     try:
@@ -204,7 +210,7 @@ def _put_ccr(
         return ""
 
 
-def _search_ccr(query: str, limit: int = 5, *, ttl_hours: int = 24) -> list[dict[str, Any]]:
+def _search_ccr(query: str, limit: int = 5, *, ttl_hours: int = _DEFAULT_TTL_HOURS) -> list[dict[str, Any]]:
     """Search CCR via SQLite FTS5 fail-open; return [] on any error."""
     try:
         from trimtok import ccr
@@ -285,7 +291,7 @@ class TrimtokContextEngine(ContextEngine):
         policy_enabled: bool = True,
         ccr_max_entries: int = 1000,
         ccr_max_bytes: int = 52_428_800,
-        ccr_ttl_hours: int = 24,
+        ccr_ttl_hours: int = _DEFAULT_TTL_HOURS,
         emergency_single_ratio: float = 0.05,
         emergency_single_tokens: int = 20_000,
     ) -> None:
@@ -735,6 +741,7 @@ class TrimtokContextEngine(ContextEngine):
 
         self.last_compaction_diagnostics = None
 
+        final_msgs = self._annotate_dead_refs(final_msgs)
         self.compression_count += 1
         self.last_compression_rough_tokens = _estimate_messages_tokens(final_msgs) + overhead
         self.awaiting_real_usage_after_compression = True
@@ -742,6 +749,58 @@ class TrimtokContextEngine(ContextEngine):
         self._structural_no_op_backoff_until = 0.0
         self._structural_no_op_msg_count = 0
         return final_msgs
+
+    def _annotate_dead_refs(self, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Tag refs whose CCR original is gone, so the agent stops chasing ghosts.
+
+        A stub outlives its original by weeks; measured 30 of 2,534 refs in active
+        messages still resolved. Without this the model spends a turn on
+        trimtok_retrieve and gets "not found or expired".
+        """
+        refs: set[str] = set()
+        with self._state_lock:
+            alive = set(self._session_refs)
+        for msg in messages:
+            if not isinstance(msg, dict) or msg.get("role") == "user":
+                continue  # never rewrite the user's own words
+            content = msg.get("content")
+            if not isinstance(content, str) or "#" not in content:
+                continue
+            for ref in _REF_RE.findall(content):
+                if ref not in alive:
+                    refs.add(ref)
+            if len(refs) >= _MAX_REF_CHECKS:
+                break
+        if not refs:
+            return messages
+        try:
+            from trimtok import ccr
+        except ImportError:
+            return messages
+        dead: set[str] = set()
+        for ref in refs:
+            try:
+                if ccr.get(ref, ttl_hours=self.ccr_ttl_hours) is None:
+                    dead.add(ref)
+            except Exception:
+                return messages  # store unavailable: leave history untouched
+        if not dead:
+            return messages
+        out: list[dict[str, Any]] = []
+        for msg in messages:
+            content = msg.get("content")
+            if (
+                not isinstance(content, str)
+                or msg.get("role") == "user"
+                or "#" not in content
+            ):
+                out.append(msg)
+                continue
+            new = content
+            for ref in dead:
+                new = new.replace(ref, f"{ref}(expired)")
+            out.append({**msg, "content": new} if new != content else msg)
+        return out
 
     def _arm_structural_backoff(self, msg_count: int) -> None:
         self._structural_no_op_msg_count = msg_count

@@ -148,6 +148,11 @@ with tempfile.TemporaryDirectory() as td:
     retrieved_expired = store.get(pin_ref, ttl_hours=24)
     check("ccr-pin-protects-from-ttl", pinned_ok and retrieved_pinned == "important pinned content")
     check("ccr-unpin-allows-expiry", unpinned_ok and retrieved_expired is None)
+
+    # Windows cannot delete a temp dir while its SQLite store is still open.
+    from trimtok import ccr as _ccr
+    _ccr.close(pin_d)
+    _ccr.close(d)
     store.close()
 
     # Failed cache storage must leave terminal and tool outputs uncompressed.

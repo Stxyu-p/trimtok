@@ -29,6 +29,10 @@ except Exception:
 import zlib
 
 _BASE62 = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+# A #ref stub stays in the transcript for weeks, but its original used to expire
+# after 24h: measured 30/2,534 refs in active messages still resolved (1.2%).
+# 7 days costs ~106 entries/day * ~2KB = ~1.5MB, against a 52MB cap.
+DEFAULT_TTL_HOURS = 168
 _MAX_MEM_ITEMS = 512
 _MAX_MEM_BYTES = 32 * 1024 * 1024  # 32 MB RAM LRU ceiling
 # Steady-state write budget. put() on a 1MB payload costs ~26ms, so 250ms is ~10x
@@ -335,7 +339,7 @@ class FastCCRStore:
         self,
         content: str,
         *,
-        ttl_hours: int = 24,
+        ttl_hours: int = DEFAULT_TTL_HOURS,
         max_entries: int = 0,
         max_bytes: int = 0,
     ) -> str:
@@ -518,7 +522,7 @@ class FastCCRStore:
                     return ""
             return ""
 
-    def get(self, ref: str, *, ttl_hours: int = 24) -> str | None:
+    def get(self, ref: str, *, ttl_hours: int = DEFAULT_TTL_HOURS) -> str | None:
         """Retrieve original content by #ref (e.g. #c1) or sha hash."""
         if not ref:
             return None
@@ -902,7 +906,7 @@ class FastCCRStore:
             except Exception:
                 return False
 
-    def search(self, query: str, limit: int = 5, ttl_hours: int = 24) -> list[dict[str, Any]]:
+    def search(self, query: str, limit: int = 5, ttl_hours: int = DEFAULT_TTL_HOURS) -> list[dict[str, Any]]:
         """Search stored CCR payloads via SQLite FTS5 BM25. Never raises."""
         fts_query = _sanitize_fts5_query(query)
         if not fts_query:
@@ -941,7 +945,7 @@ def _file_put(
     base: Path,
     max_entries: int = 1000,
     max_bytes: int = 50 * 1024 * 1024,
-    ttl_hours: int = 24,
+    ttl_hours: int = DEFAULT_TTL_HOURS,
 ) -> str:
     global _PUT_COUNT
     temp_path: Path | None = None
@@ -984,7 +988,7 @@ def _file_put(
         return ""
 
 
-def _file_get(digest: str, base: Path, ttl_hours: int = 24) -> str | None:
+def _file_get(digest: str, base: Path, ttl_hours: int = DEFAULT_TTL_HOURS) -> str | None:
     try:
         clean = "".join(c for c in (digest or "") if c in "0123456789abcdef")[:16]
         if not clean:
@@ -1048,7 +1052,7 @@ def _file_evict(base: Path, max_entries: int, max_bytes: int, ttl_hours: int) ->
         pass
 
 
-def _file_stats(base: Path, ttl_hours: int = 24) -> dict[str, int]:
+def _file_stats(base: Path, ttl_hours: int = DEFAULT_TTL_HOURS) -> dict[str, int]:
     try:
         if not base.exists():
             return {"entries": 0, "bytes": 0}
@@ -1131,7 +1135,7 @@ def close(dir: Path | None = None) -> None:
                     _GLOBAL_STORE = None
 
 
-def put(content: str, *, dir: Path | None = None, ttl_hours: int = 24, **kwargs: Any) -> str:
+def put(content: str, *, dir: Path | None = None, ttl_hours: int = DEFAULT_TTL_HOURS, **kwargs: Any) -> str:
     """Store content, return alias ref or digest. Never raises."""
     try:
         if dir is not None:
@@ -1148,7 +1152,7 @@ def put(content: str, *, dir: Path | None = None, ttl_hours: int = 24, **kwargs:
         return ""
 
 
-def get(ref: str, *, dir: Path | None = None, ttl_hours: int = 24, **kwargs: Any) -> str | None:
+def get(ref: str, *, dir: Path | None = None, ttl_hours: int = DEFAULT_TTL_HOURS, **kwargs: Any) -> str | None:
     """Retrieve content by #c... alias or 12-char hex digest."""
     try:
         if not ref:
@@ -1205,7 +1209,7 @@ def set_ttl_hours(hours: int, *, dir: Path | None = None) -> None:
         pass
 
 
-def stats(*, dir: Path | None = None, ttl_hours: int = 24, **kwargs: Any) -> dict[str, int]:
+def stats(*, dir: Path | None = None, ttl_hours: int = DEFAULT_TTL_HOURS, **kwargs: Any) -> dict[str, int]:
     try:
         if dir is not None:
             return _file_stats(Path(dir), ttl_hours=ttl_hours)
@@ -1269,7 +1273,7 @@ def unpin(ref: str, *, dir: Path | None = None) -> bool:
         return False
 
 
-def search(query: str, limit: int = 5, *, dir: Path | None = None, ttl_hours: int = 24) -> list[dict[str, Any]]:
+def search(query: str, limit: int = 5, *, dir: Path | None = None, ttl_hours: int = DEFAULT_TTL_HOURS) -> list[dict[str, Any]]:
     """Search stored CCR payloads via SQLite FTS5 BM25."""
     try:
         base = Path(dir) if dir else default_dir()

@@ -112,7 +112,12 @@ class TestContextEngineCompress(unittest.TestCase):
         engine = TrimtokContextEngine(protect_first_n=2, protect_last_n=2)
         stub = "[tt:stashed tool result (10 lines, 2,000 chars) · trimtok_retrieve '#cabc']" + "x" * 3000
         compressed = engine.compress(_messages(stub))
-        self.assertEqual(compressed[3]["content"], stub)
+        body = compressed[3]["content"]
+        # Invariant: the stub is not stashed a second time and its body survives.
+        self.assertEqual(body.count("[tt:stashed"), 1)
+        self.assertIn("x" * 3000, body)
+        # A dead ref is tagged so the agent does not chase it (never silently).
+        self.assertIn("#cabc(expired)", body)
 
     def test_no_stash_means_no_compression_count(self):
         engine = TrimtokContextEngine(protect_first_n=2, protect_last_n=2, min_stash_chars=10**9)
@@ -407,6 +412,61 @@ class TestContextEngineUpgradedLayers(unittest.TestCase):
         engine.on_session_reset()
         fresh_req = [{"role": "system", "content": "s"}, {"role": "user", "content": "Check `reconcile_wallet_ledger`"}]
         self.assertIsNone(engine.select_context(fresh_req, incoming_message=fresh_req[-1]))
+
+
+class TestDeadRefAnnotation(unittest.TestCase):
+    """A stub outlives its original: dead refs must not look retrievable."""
+
+    def _engine(self) -> TrimtokContextEngine:
+        return TrimtokContextEngine(context_length=1_000, threshold_percent=0.5)
+
+    def _transcript(self, ref: str) -> list[dict]:
+        # Enough bulky turns that Tier 1 fires, with the ref in the protected tail.
+        msgs: list[dict] = [{"role": "system", "content": "sys"}, {"role": "user", "content": "start"}]
+        for i in range(8):
+            msgs.append({"role": "assistant", "content": "",
+                         "tool_calls": [{"id": f"c{i}", "type": "function",
+                                         "function": {"name": "terminal", "arguments": "{}"}}]})
+            msgs.append({"role": "tool", "tool_name": "terminal", "tool_call_id": f"c{i}",
+                         "content": BULKY})
+            msgs.append({"role": "user", "content": f"step {i}"})
+        msgs.append({"role": "assistant",
+                     "content": f"earlier output lives at {ref} | retrieve(hash=\"{ref}\")"})
+        msgs.append({"role": "user", "content": "next"})
+        return msgs
+
+    def test_dead_ref_is_tagged_expired(self):
+        engine = self._engine()
+        out = engine.compress(self._transcript("#cDEADBEEF"), force=True)
+        joined = json.dumps(out, ensure_ascii=False)
+        self.assertIn("#cDEADBEEF(expired)", joined)
+
+    def test_live_ref_is_left_alone(self):
+        ref = ccr.put("payload " + "x" * 300)
+        engine = self._engine()
+        out = engine.compress(self._transcript(ref), force=True)
+        joined = json.dumps(out, ensure_ascii=False)
+        self.assertIn(ref, joined)
+        self.assertNotIn(f"{ref}(expired)", joined)
+
+    def test_user_content_is_never_rewritten(self):
+        engine = self._engine()
+        msgs = [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "see #cDEADBEEF please"},
+            {"role": "tool", "tool_name": "terminal", "tool_call_id": "c1",
+             "content": BULKY + " [tt:tool kind=result saved=9 #cOTHER1]"},
+            {"role": "user", "content": "go"},
+        ]
+        out = engine.compress(msgs, force=True)
+        users = [m["content"] for m in out if m.get("role") == "user"]
+        self.assertTrue(any("#cDEADBEEF please" in u for u in users))
+        self.assertFalse(any("#cDEADBEEF(expired)" in u for u in users))
+
+    def test_default_ttl_is_a_week(self):
+        self.assertEqual(ccr.DEFAULT_TTL_HOURS, 168)
+        ref = ccr.put("ttl probe " + "y" * 200)
+        self.assertIsNotNone(ccr.get(ref))  # default read honours the new TTL
 
 
 if __name__ == "__main__":

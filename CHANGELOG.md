@@ -4,6 +4,18 @@ All notable changes to trimtok are documented here.
 
 ## [Unreleased]
 
+### Fixed (context engine, measured on live Hermes transcripts)
+- **CCR TTL 24h -> 168h (7 days).** A `#ref` stub stays in the transcript for weeks, so
+  anything older than a day was a promise the store could not keep: measured 30 of
+  2,534 refs in active messages still resolved (1.2%). Cost of 7 days: ~106 entries/day
+  x ~2KB = ~1.5MB against a 52MB cap. Single source: `ccr.DEFAULT_TTL_HOURS`.
+- **Dead refs are tagged, never silently dead.** At compaction the engine checks the refs
+  that survive in the tail and rewrites unresolvable ones to `#cXXX(expired)`, so the agent
+  does not spend a turn on `trimtok_retrieve` for content that is gone. User content is
+  never rewritten; refs created in the live session are skipped (they are known alive).
+  Measured: 16 and 38 dead refs tagged on two real 1.5-2.2k-message transcripts, with
+  compression unchanged (90.3% / 95.8%).
+
 ### Changed (telemetry review, 1,338 production rows)
 - **Net-gain floor (`_finalize`, `TRIMTOK_MIN_NET_GAIN=150`):** a fold that saves under
   150 chars now ships the original untouched (`reverted_gate/no_gain`) instead of a

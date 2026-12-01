@@ -24,6 +24,7 @@ _PRE_LLM_LOCK = threading.Lock()
 _MAX_MAPPED_SESSIONS = 128
 
 from .ccr import (
+    DEFAULT_TTL_HOURS,
     default_dir,
     get as ccr_get,
     purge as ccr_purge,
@@ -389,7 +390,7 @@ def _store_original(
         original,
         max_entries=_int_cfg(ctx, "ccr_max_entries", 1000, 10, 100000),
         max_bytes=_int_cfg(ctx, "ccr_max_bytes", 50 * 1024 * 1024, 1024, 1_000_000_000),
-        ttl_hours=_int_cfg(ctx, "ccr_ttl_hours", 24, 1, 24 * 30),
+        ttl_hours=_int_cfg(ctx, "ccr_ttl_hours", DEFAULT_TTL_HOURS, 1, 24 * 30),
     )
     if not stored:
         return None
@@ -957,7 +958,7 @@ def _handle_exec(args: dict, **kw: Any) -> str:
         return _err("code is required")
     raw_to = _safe_float(a.get("timeout"), 10.0)
     timeout = max(0.1, min(30.0, raw_to if raw_to > 0.0 else 10.0))
-    ttl_hours = _int_cfg(ctx, "ccr_ttl_hours", 24, 1, 720)
+    ttl_hours = _int_cfg(ctx, "ccr_ttl_hours", DEFAULT_TTL_HOURS, 1, 720)
     res = _exec_run(ref, code, timeout=timeout, ttl_hours=ttl_hours)
     _usage_exec(a, res, ctx=ctx)
     if res.get("ok"):
@@ -1123,7 +1124,7 @@ def _retrieve_by_slice(lines: list[str], total_lines: int, args: dict, ctx: Any)
 
 def _handle_retrieve(args: dict, **kw: Any) -> str:
     ctx = getattr(_handle_retrieve, "_ctx", None)
-    ttl_hours = _int_cfg(ctx, "ccr_ttl_hours", 24, 1, 24 * 30) if ctx is not None else 24
+    ttl_hours = _int_cfg(ctx, "ccr_ttl_hours", DEFAULT_TTL_HOURS, 1, 24 * 30) if ctx is not None else DEFAULT_TTL_HOURS
     ref = _parse_ref((args or {}).get("hash"))
     query = str((args or {}).get("query") or "").strip()
     if query and not ref:
@@ -1448,7 +1449,7 @@ def register(ctx: Any) -> None:
             policy_enabled=_bool_cfg(ctx, "policy_enabled", True),
             ccr_max_entries=_int_cfg(ctx, "ccr_max_entries", 1000, 10, 100_000),
             ccr_max_bytes=_int_cfg(ctx, "ccr_max_bytes", 52_428_800, 1024 * 1024, 2_000_000_000),
-            ccr_ttl_hours=_int_cfg(ctx, "ccr_ttl_hours", 24, 1, 720),
+            ccr_ttl_hours=_int_cfg(ctx, "ccr_ttl_hours", DEFAULT_TTL_HOURS, 1, 720),
         )
         _REGISTERED_ENGINE = engine
         ctx.register_context_engine(engine)

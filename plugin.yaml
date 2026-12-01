@@ -100,8 +100,8 @@ config_schema:
     description: Maximum byte cap for CCR storage (default 50MB).
   ccr_ttl_hours:
     type: int
-    default: 24
-    description: Hours before cached original files expire.
+    default: 168
+    description: Hours before cached originals expire (default 168 = 7 days; stubs stay in transcripts for weeks, and 30/2,534 refs resolved at 24h).
   allow_stub_write:
     type: bool
     default: false
