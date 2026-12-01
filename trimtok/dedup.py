@@ -139,6 +139,24 @@ def _seen(session_id: str) -> dict:
         return entry
 
 
+_TOON_LEGEND_SHORT = (
+    "[tt:legend] TOON: \"@prefix(A)=base\" shared path, \"@rows[N]{f}:\" + N rows, "
+    "\"|\" cells (quoted = literal)."
+)
+
+
+def _toon_legend(session_id: str) -> str:
+    """Full TOON legend once per session, compact self-sufficient form after."""
+    if not session_id:
+        return _TOON_LEGEND
+    with _SEEN_LOCK:
+        seen = _seen(session_id)
+        if seen.get("toon_legend"):
+            return _TOON_LEGEND_SHORT
+        seen["toon_legend"] = True
+    return _TOON_LEGEND
+
+
 _MASK_KEEP_TURNS = 2
 _MASK_MIN_CHARS = 2000
 _MASK_SUMMARY_LINES = 3
@@ -1821,11 +1839,12 @@ def compress_tool_result(
 
         remember(text, session_id, owner=_rh)
         if toon_enabled:
+            _legend = _toon_legend(session_id)
             try:
                 # Merged-schema JSON arrays: unify all schemas into one TOON table.
                 _merged = _try_merged_toon(folded)
                 if _merged is not None and len(_merged) < len(folded):
-                    _cand = _TOON_LEGEND + "\n" + _merged if _TOON_LEGEND not in _merged else _merged
+                    _cand = _legend + "\n" + _merged if "[tt:legend]" not in _merged else _merged
                     if len(_cand) < len(folded) and estimate_bpe_gain(folded, _cand) >= 4:
                         t_saved = len(folded) - len(_cand)
                         folded = _cand
@@ -1838,7 +1857,7 @@ def compress_tool_result(
                     # Mixed-schema JSON arrays: bucket by schema, tag rows, fold each.
                     _mixed = _try_mixed_schema_toon(folded)
                     if _mixed is not None and len(_mixed) < len(folded):
-                        _cand = _TOON_LEGEND + "\n" + _mixed if _TOON_LEGEND not in _mixed else _mixed
+                        _cand = _legend + "\n" + _mixed if "[tt:legend]" not in _mixed else _mixed
                         if len(_cand) < len(folded) and estimate_bpe_gain(folded, _cand) >= 4:
                             t_saved = len(folded) - len(_cand)
                             folded = _cand
@@ -1850,7 +1869,7 @@ def compress_tool_result(
                 try:
                     _cand = fold_json_to_toon(folded)
                     if _cand != folded:
-                        _cand = _TOON_LEGEND + "\n" + _cand
+                        _cand = _legend + "\n" + _cand
                         if len(_cand) < len(folded) and estimate_bpe_gain(folded, _cand) >= 4:
                             t_saved = len(folded) - len(_cand)
                             folded = _cand

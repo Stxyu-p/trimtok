@@ -4,6 +4,19 @@ All notable changes to trimtok are documented here.
 
 ## [Unreleased]
 
+### Changed (telemetry review, 1,338 production rows)
+- **Net-gain floor (`_finalize`, `TRIMTOK_MIN_NET_GAIN=150`):** a fold that saves under
+  150 chars now ships the original untouched (`reverted_gate/no_gain`) instead of a
+  `[tt:...]` header the reader pays for. 255 of 438 "ok" rows in 4 days saved <150 chars
+  for 3,418 chars total — 58% of headers bought 0.7% of the savings.
+- **Prose keep floor (`fold_text_structure`):** a doc fold that keeps under 15% of the
+  original is refused; runs now keep a 3-line paragraph opening instead of one line.
+  Fixes a measured 10,498 -> 404 char read. Data-shaped payloads (jsonl/json) are exempt.
+- **Sectioned fold (`fold_sections`, terminal `text`):** when the global fold finds nothing,
+  mixed `=== label ===` output folds per section (head 8 / tail 4), keeping fault lines.
+  Targets the 47 `no_fold` reverts / 159 KB shipped verbatim in 4 days.
+- **TOON legend once per session:** full legend on the first table, compact after.
+
 ### Added
 - **Write-safety guardrail (`trimtok/guard.py`, `pre_tool_call`, `trimtok guard-check`):**
   Detects and blocks writes that would persist `[tt:...]` / `#ref` compression stubs to

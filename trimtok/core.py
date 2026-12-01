@@ -724,6 +724,18 @@ def compress_terminal(
             return output, pending_dead
         windowed, hidden, dropped, flagged_all, budget = _fold_pipeline(
             text, kind, budget, deadline, digest=digest)
+        if kind in ("text", "log") and hidden + dropped == 0:
+            # Nothing foldable as one blob: try per-section head/tail for the
+            # `echo "=== a ===" && ...` idiom (47 no_fold reverts in 4 days).
+            try:
+                from .pruners import fold_sections
+            except (ImportError, ValueError):
+                from trimtok.pruners import fold_sections  # type: ignore
+            sectioned = fold_sections(text)
+            if sectioned is not None:
+                windowed, hidden, dropped = sectioned
+                flagged_all = _classify(text.split("\n"))
+                budget = len(windowed)
         try:
             _ccr_put(output)
         except Exception:

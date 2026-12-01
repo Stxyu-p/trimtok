@@ -551,6 +551,17 @@ def _intent_rank(content: str, intent: str, budget: int, args: dict, ctx: Any) -
         return _ok({"intent": intent, "matched_lines": head, "total_lines": total, "lines": body})
 
 
+_MIN_NET_GAIN_CHARS = 150
+
+
+def _net_gain_floor() -> int:
+    """Below this saving, a header costs more than the fold (measured: 249/438 rows)."""
+    try:
+        return max(0, int(os.environ.get("TRIMTOK_MIN_NET_GAIN", _MIN_NET_GAIN_CHARS)))
+    except (TypeError, ValueError):
+        return _MIN_NET_GAIN_CHARS
+
+
 def _finalize(
     raw: str,
     compressed: str,
@@ -560,6 +571,19 @@ def _finalize(
 ) -> str | None:
     if stats.get("gate") != "ok":
         return None
+    if not stats.get("lossless_tier0"):
+        saved = int(stats.get("saved_chars") or 0)
+        floor = _net_gain_floor()
+        if 0 < saved < floor:
+            # Ship verbatim: below the floor the header costs more than it saves.
+            before = int(stats.get("before_chars") or len(raw) or 0)
+            stats.update(
+                gate="reverted_gate",
+                reason="no_gain",
+                saved_chars=0,
+                after_chars=before,
+            )
+            return None
     if stats.get("lossless_tier0"):
         # v4.2 Tier 0: nothing was removed, so there is nothing to retrieve --
         # skip the SQLite CCR write entirely and ship the cleaned text.
