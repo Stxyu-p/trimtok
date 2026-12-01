@@ -127,9 +127,32 @@ def _ls_filter(output: str, command: str = "") -> str | None:
     return f"[tt:ls] {files} files, {dirs} dirs"
 
 
+_RE_NPM_INSTALL_CMD = re.compile(r"^(?:\S*[/\\])?npm(?:\.(?:cmd|exe))?\s+(?:install|i|ci)\b", re.I)
+
+
+def _summary_line(lines: list[str], *, pkg_style: bool = False) -> str:
+    if pkg_style and len(lines) > 1:
+        if "added" in lines[0] or "packages" in lines[0]:
+            return lines[0]
+        for ln in reversed(lines):
+            if ln.startswith("Done in ") or "added " in ln:
+                return ln
+    return lines[-1]
+
+
+def _make_summary_filter(tag: str, *, pkg_style: bool = False):
+    """Build a 1-line summary filter for clean multi-line command output."""
+    def _filter(output: str, command: str = "") -> str | None:
+        lines = [ln.strip() for ln in output.splitlines() if ln.strip()]
+        if len(lines) < 4:
+            return None
+        return f"[tt:{tag}] {_summary_line(lines, pkg_style=pkg_style)}"
+    return _filter
+
+
 def _npm_filter(output: str, command: str = "") -> str | None:
     """npm install/list -> summary."""
-    lines = output.strip().splitlines()
+    lines = [ln.strip() for ln in output.splitlines() if ln.strip()]
     if len(lines) < 4:
         return None
     pkgs = _RE_NPM_TREE.findall(output)
@@ -140,6 +163,8 @@ def _npm_filter(output: str, command: str = "") -> str | None:
         return f"[tt:npm] {added[0]}"
     if "up to date" in output.lower():
         return "[tt:npm] up to date"
+    if _RE_NPM_INSTALL_CMD.match(command):
+        return f"[tt:npm] {_summary_line(lines, pkg_style=True)}"
     return None
 
 
@@ -202,11 +227,16 @@ _EXE_PREFIX = r"^(?:\S*[/\\])?"
 _FILTERS = [
     (re.compile(_EXE_PREFIX + r"git(?:\.exe)?\s+log\b", re.I), _git_log_filter),
     (re.compile(_EXE_PREFIX + r"git(?:\.exe)?\s+status\b", re.I), _git_status_filter),
+    (re.compile(_EXE_PREFIX + r"git(?:\.exe)?\s+push\b", re.I), _make_summary_filter("git_push")),
+    (re.compile(_EXE_PREFIX + r"git(?:\.exe)?\s+fetch\b", re.I), _make_summary_filter("git_fetch")),
     (re.compile(_EXE_PREFIX + r"ls(?:\.exe)?\s+-", re.I), _ls_filter),
     (re.compile(_EXE_PREFIX + r"npm(?:\.(?:cmd|exe))?\b", re.I), _npm_filter),
+    (re.compile(_EXE_PREFIX + r"pnpm(?:\.(?:cmd|exe))?\s+(?:install|i|add)\b", re.I), _make_summary_filter("pnpm", pkg_style=True)),
+    (re.compile(_EXE_PREFIX + r"yarn(?:\.(?:cmd|exe))?\s+(?:install|add)\b", re.I), _make_summary_filter("yarn", pkg_style=True)),
     (re.compile(_EXE_PREFIX + r"pip(?:3)?(?:\.exe)?\b", re.I), _pip_filter),
     (re.compile(_EXE_PREFIX + r"find(?:\.exe)?\b", re.I), _find_filter),
     (re.compile(_EXE_PREFIX + r"docker(?:\.exe)?\s+(?:container\s+)?(?:ps|ls)\b", re.I), _docker_ps_filter),
+    (re.compile(_EXE_PREFIX + r"docker(?:\.exe)?\s+pull\b", re.I), _make_summary_filter("docker_pull")),
 ]
 
 

@@ -857,34 +857,6 @@ def fold_text_structure(
         return text, 0
 
 
-_SUCCESS_COLLAPSE_CMDS = (
-    "npm install", "npm i", "npm ci", "pnpm install", "pnpm i", "pnpm add",
-    "yarn install", "yarn add", "docker pull", "git push", "git fetch",
-)
-
-_RE_SUCCESS_COMPOUND = re.compile(r"(?:&&|\|\||<<|[;|\n`]|[$][(]|\s&\s)")
-
-
-def collapse_success_output(cmd: str, text: str, exit_code: int = 0) -> str:
-    # Noisy build/install logs that succeeded contain zero intelligence for reasoning
-    if exit_code != 0 or not text or not cmd:
-        return text
-    clean_cmd = cmd.strip()
-    if _RE_SUCCESS_COMPOUND.search(clean_cmd):
-        return text
-    if not any(clean_cmd == c or clean_cmd.startswith(c + " ") for c in _SUCCESS_COLLAPSE_CMDS):
-        return text
-    lines = [l.strip() for l in text.splitlines() if l.strip()]
-    # Scan head AND tail lines so late install/build errors past line 200 are never swallowed
-    probe = lines if len(lines) <= 400 else (lines[:200] + lines[-200:])
-    if any(is_important(l) for l in probe):
-        return text
-    summary = lines[-1] if lines else "completed"
-    if len(lines) > 1 and ("added" in lines[0] or "packages" in lines[0]):
-        summary = lines[0]
-    out = f"[tt:success cmd=\"{clean_cmd}\" {summary}]"
-    return out if len(out) < len(text) else text
-
 def group_directory_siblings(lines: list[str], threshold: int = 5) -> list[str]:
     # Folding repetitive sibling files in directory trees preserves navigational anchors
     parsed = []

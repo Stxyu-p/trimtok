@@ -447,3 +447,128 @@ def decode(text: str) -> tuple[Any, Exception | None]:
 def strict_eq(a: Any, b: Any) -> bool:
     """Public helper for type-strict, key-order-insensitive comparison."""
     return _strict_eq(a, b)
+
+
+def _try_merged_rows_to_toon(
+    rows: list[dict], *, max_merged_keys: int = 64
+) -> str | None:
+    """Merge mixed-schema dicts into one null-filled TOON table with __tt_row__."""
+    all_keys = list(dict.fromkeys(k for r in rows for k in r.keys()))
+    if len(all_keys) > max_merged_keys:
+        return None
+    tagged = []
+    for index, row in enumerate(rows):
+        merged = {"__tt_row__": index}
+        for k in all_keys:
+            merged[k] = row.get(k)
+        tagged.append(merged)
+    try:
+        table = _encode_doc(tagged)
+        if not table:
+            return None
+        decoded = toon_decode(table)
+    except Exception:
+        return None
+    if not isinstance(decoded, list) or len(decoded) != len(tagged):
+        return None
+    restored: list[dict | None] = [None] * len(rows)
+    for rec in decoded:
+        if not isinstance(rec, dict):
+            return None
+        idx = rec.pop("__tt_row__", None)
+        if not isinstance(idx, int) or idx < 0 or idx >= len(restored) or restored[idx] is not None:
+            return None
+        orig_keys = set(rows[idx].keys())
+        restored[idx] = {k: v for k, v in rec.items() if not (v is None and k not in orig_keys)}
+    return table if _strict_eq(restored, rows) else None
+
+
+def _try_bucketed_rows_to_toon(
+    rows: list[dict], *, min_rows: int = MIN_ROWS, max_schemas: int = MAX_FIELDS
+) -> str | None:
+    """Bucket mixed-schema dicts by key set; encode buckets >= min_rows as TOON."""
+    buckets: dict[tuple, list[tuple[int, dict]]] = {}
+    for index, row in enumerate(rows):
+        buckets.setdefault(tuple(sorted(row)), []).append((index, row))
+    if not buckets or len(buckets) > max_schemas:
+        return None
+    blocks: list[str] = []
+    restored: list[dict | None] = [None] * len(rows)
+    any_toon = False
+    for bucket_id, indexed in enumerate(buckets.values(), 1):
+        tagged = [{"__tt_row__": index, **row} for index, row in indexed]
+        table: str | None = None
+        decoded = None
+        if len(tagged) >= min_rows:
+            try:
+                cand = _encode_doc(tagged)
+                if cand is not None:
+                    dec = toon_decode(cand)
+                    if isinstance(dec, list) and _strict_eq(dec, tagged):
+                        table, decoded = cand, dec
+            except Exception:
+                table = None
+                decoded = None
+        if table is not None and decoded is not None:
+            any_toon = True
+            for record in decoded:
+                index = record.pop("__tt_row__", None)
+                if not isinstance(index, int) or not 0 <= index < len(restored) or restored[index] is not None:
+                    return None
+                restored[index] = record
+            blocks.append(f"##bucket {bucket_id} rows={len(indexed)}\n{table}")
+        else:
+            try:
+                compact = json.dumps(tagged, ensure_ascii=False, separators=(",", ":"))
+            except Exception:
+                return None
+            for index, row in indexed:
+                if restored[index] is not None:
+                    return None
+                restored[index] = row
+            blocks.append(f"##bucket {bucket_id} rows={len(indexed)} format=json\n{compact}")
+    if not any_toon or not _strict_eq(restored, rows):
+        return None
+    return "\n".join(blocks)
+
+
+def encode_rows_to_toon(
+    rows: list[dict],
+    *,
+    min_rows: int = MIN_ROWS,
+    max_merged_keys: int = 64,
+    max_schemas: int = MAX_FIELDS,
+) -> tuple[str, str] | None:
+    """Encode list[dict] via uniform, merged, or bucketed TOON with round-trip verification.
+
+    Returns ``(encoded_text, mode)`` where ``mode`` is ``"uniform"``, ``"merged"``,
+    or ``"buckets"``, or ``None`` if no lossless TOON form applies.
+    """
+    if (
+        not isinstance(rows, list)
+        or len(rows) < min_rows
+        or not all(isinstance(r, dict) for r in rows)
+        or any("__tt_row__" in r for r in rows)
+    ):
+        return None
+    schemas = {frozenset(r.keys()) for r in rows}
+    if len(schemas) > max_schemas:
+        return None
+    if len(schemas) == 1:
+        try:
+            table = _encode_doc(rows)
+            if table and _strict_eq(toon_decode(table), rows):
+                return table, "uniform"
+        except Exception:
+            pass
+        return None
+    candidates: list[tuple[str, str]] = []
+    merged = _try_merged_rows_to_toon(rows, max_merged_keys=max_merged_keys)
+    if merged is not None:
+        candidates.append((merged, "merged"))
+    bucketed = _try_bucketed_rows_to_toon(rows, min_rows=min_rows, max_schemas=max_schemas)
+    if bucketed is not None:
+        candidates.append((bucketed, "buckets"))
+    if not candidates:
+        return None
+    return min(candidates, key=lambda item: len(item[0]))

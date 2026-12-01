@@ -36,6 +36,47 @@ STRICT_ERR = re.compile(
 STUB = re.compile(r"\[tt:stashed ([\w_]+) result")
 MARKED = re.compile(r"\[tt:|#c[0-9A-Za-z]{2,}\]")
 
+# Live emitted kind strings grouped into ~10 conceptual mechanisms. Historical
+# kind strings from earlier versions live in HISTORICAL_KIND_MECHANISM so old
+# usage.jsonl rows still group without being flagged as "dormant" live paths.
+KIND_MECHANISM = {
+    # JSON -> TOON table (lossless, decodable)
+    "json_toon": "toon", "tool_toon": "toon", "file_toon": "toon",
+    "json_toon_merged": "toon", "json_envelope": "toon", "file_envelope": "toon",
+    # cosmetic whitespace / banner strip
+    "micro_min": "minify", "tool_minify": "minify", "file_json_min": "minify",
+    # identical re-read -> pointer
+    "file_cache_hit": "cache_hit", "skill_cache_hit": "cache_hit",
+    "skills_list_cache_hit": "cache_hit",
+    # too big to inline -> pointer + ref
+    "pointer_large": "pointer", "file_large_pointer": "pointer",
+    "timeout_bounded": "pointer",
+    # grouped search hits
+    "search": "search", "tool_search": "search", "search_files_prefix": "search",
+    # repeated-line / list folding
+    "tool_fold": "fold", "web_search_folded": "fold", "session_search_folded": "fold",
+    # prose structure / code AST
+    "file_structure": "structure", "file_skeleton": "skeleton",
+    # lane-specific shaving (skills, web intake)
+    "skill_clean": "shave", "skills_list_index": "shave", "web_intake": "shave",
+    # command-family shortcuts
+    "cmd_filter": "filter", "lockfile": "filter",
+}
+
+HISTORICAL_KIND_MECHANISM = {
+    "json_toon_buckets": "toon",
+    "file_clean": "minify",
+    "file_delta": "delta",
+    "skill_shaved": "shave",
+    "success_collapse": "filter",
+    "terminal_envelope": "?",
+    "tool_volatile": "volatile",
+}
+
+
+def kind_mechanism(kind: str) -> str:
+    return KIND_MECHANISM.get(kind or "", HISTORICAL_KIND_MECHANISM.get(kind or "", kind or "?"))
+
 
 def _jaccard(a: str, b: str) -> float:
     sa, sb = set(WORD.findall(a.lower())), set(WORD.findall(b.lower()))
@@ -169,12 +210,25 @@ def trimtok_usage(home: Path) -> dict:
     before = sum(int(r.get("before") or 0) for r in comp)
     saved = sum(int(r.get("saved") or 0) for r in comp)
     per_version = collections.defaultdict(lambda: [0, 0])
+    per_kind = collections.defaultdict(lambda: [0, 0])
+    per_toon_kind = collections.defaultdict(lambda: [0, 0])
     for r in comp:
+        b = int(r.get("before") or 0)
+        s = int(r.get("saved") or 0)
         v = per_version[r.get("version") or "?"]
-        v[0] += int(r.get("before") or 0)
-        v[1] += int(r.get("saved") or 0)
+        v[0] += b
+        v[1] += s
+        k = per_kind[r.get("kind") or "?"]
+        k[0] += b
+        k[1] += s
+        tk_name = r.get("toon_kind")
+        if tk_name:
+            tk = per_toon_kind[tk_name]
+            tk[0] += b
+            tk[1] += s
     return {"events": len(comp), "before": before, "saved": saved,
-            "per_version": dict(per_version)}
+            "per_version": dict(per_version), "per_kind": dict(per_kind),
+            "per_toon_kind": dict(per_toon_kind)}
 
 
 def main(argv: list[str]) -> int:
@@ -235,8 +289,8 @@ def main(argv: list[str]) -> int:
             f"{k}={v}" for k, v in beh["stubs_by_tool"].most_common(5)))
     if beh["per_tool"]:
         rec = collections.Counter()
-        for tool, kinds in beh["per_tool"].items():
-            rec[tool] = kinds.get("stub", 0)
+        for tname, kinds in beh["per_tool"].items():
+            rec[tname] = kinds.get("stub", 0)
         print("  re-calls after a stub, by tool: " + ", ".join(
             f"{k}={v}" for k, v in rec.most_common(5) if v))
 
@@ -247,6 +301,28 @@ def main(argv: list[str]) -> int:
     for v, (b, s) in sorted(use["per_version"].items()):
         if b:
             print(f"    v{v:<10} {s:>10,} / {b:<12,} = {100*s/b:5.2f}%")
+
+    fam = collections.defaultdict(lambda: [0, 0, set()])
+    for kind, (b, s) in use["per_kind"].items():
+        f = fam[kind_mechanism(kind)]
+        f[0] += b
+        f[1] += s
+        f[2].add(kind)
+    print("\n== 4. MECHANISMS (kind grouped by concept) ==")
+    for mech, (b, s, kinds) in sorted(fam.items(), key=lambda kv: -kv[1][0]):
+        label = ",".join(sorted(kinds))[:44]
+        print(f"  {mech:10} {s:>10,} / {b:<12,} = {100*s/max(b,1):5.2f}%  [{label}]")
+        if mech == "toon" and use.get("per_toon_kind"):
+            tk_parts = [
+                f"{tk}={s2:,}/{b2:,} ({100*s2/max(b2,1):.1f}%)"
+                for tk, (b2, s2) in sorted(use["per_toon_kind"].items(), key=lambda kv: -kv[1][1])
+            ]
+            print("    toon_kind: " + ", ".join(tk_parts))
+    known = set(KIND_MECHANISM)
+    seen = set(use["per_kind"]) | set(use.get("per_toon_kind", {}))
+    dormant = sorted(known - seen)
+    if dormant:
+        print(f"  dormant ({len(dormant)}): " + ", ".join(dormant))
 
     print("\n== VERDICT LINES ==")
     print(f"  noise ceiling (mechanical)  {100*mechanical/tool:5.1f}% of tool output")

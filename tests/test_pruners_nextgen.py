@@ -1,22 +1,24 @@
 import unittest
-from trimtok.pruners import collapse_success_output, group_directory_siblings
+from trimtok.core import compress_terminal
+from trimtok.filters import try_command_filter
+from trimtok.pruners import group_directory_siblings
 
 class TestPrunersNextGen(unittest.TestCase):
     def test_collapse_success_package_managers(self):
         noisy_npm = "added 124 packages in 2.1s\n" + ("...\n" * 100) + "audited 125 packages in 2s"
-        res = collapse_success_output("npm install", noisy_npm, exit_code=0)
-        self.assertTrue(res.startswith("[tt:success"))
+        res = try_command_filter("npm install", noisy_npm)
+        self.assertIsNotNone(res)
+        self.assertTrue(res.startswith("[tt:npm]"))
         self.assertLess(len(res), 150)
 
     def test_collapse_success_skipped_on_error(self):
         failing = "npm ERR! code ERESOLVE\n" + ("...\n" * 50)
-        res = collapse_success_output("npm install", failing, exit_code=1)
-        self.assertEqual(res, failing)
+        res, stats = compress_terminal("npm install", failing, exit_code=1)
+        self.assertNotEqual(stats.get("kind"), "cmd_filter")
 
     def test_collapse_success_skipped_when_error_in_text(self):
         tricky = "npm warn deprecated\nTraceback (most recent call last):\nError: something broke"
-        res = collapse_success_output("npm install", tricky, exit_code=0)
-        self.assertEqual(res, tricky)
+        self.assertIsNone(try_command_filter("npm install", tricky))
 
     def test_group_directory_siblings_git_status(self):
         lines = [

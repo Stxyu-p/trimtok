@@ -78,7 +78,7 @@ try:
         adaptive_terminal_head,
         score_anchor_preservation,
     )
-    from .pruners import prune_traceback, prune_unified_diff, collapse_success_output, prune_test_runner, group_search_hits
+    from .pruners import prune_traceback, prune_unified_diff, prune_test_runner, group_search_hits
     from .ccr import put as _ccr_put
 except (ImportError, ValueError):
     from trimtok import delta_engine
@@ -98,7 +98,7 @@ except (ImportError, ValueError):
         adaptive_terminal_head,
         score_anchor_preservation,
     )
-    from trimtok.pruners import prune_traceback, prune_unified_diff, collapse_success_output, prune_test_runner, group_search_hits
+    from trimtok.pruners import prune_traceback, prune_unified_diff, prune_test_runner, group_search_hits
     from trimtok.ccr import put as _ccr_put
 
 try:
@@ -440,22 +440,7 @@ def _revert_reason(omitted_total: int) -> str:
 
 def _command_lanes(command: str, output: str, exit_code: int, t0: float) -> tuple[str, dict] | None:
     """Package-manager / known-command shortcuts: a 1-line factsheet beats the log."""
-    if not command or len(output) < 256:
-        return None
-    clean_success = collapse_success_output(command, output, exit_code)
-    if clean_success != output and len(clean_success) < len(output):
-        tb = estimate_tokens(output)
-        ta = estimate_tokens(clean_success)
-        if ta < tb:
-            return clean_success, {
-                "gate": "ok", "kind": "success_collapse", "digest": "",
-                "before_chars": len(output), "after_chars": len(clean_success),
-                "saved_chars": len(output) - len(clean_success),
-                "est_tokens_before": tb, "est_tokens_after": ta,
-                "hidden_lines": output.count("\n"), "dropped_lines": 0,
-                "ms": (time.perf_counter() - t0) * 1000,
-            }
-    if exit_code != 0:
+    if not command or len(output) < 256 or exit_code != 0:
         return None
     filtered = try_command_filter(command, output)
     if filtered is None or len(filtered) >= len(output):

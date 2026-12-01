@@ -11,9 +11,9 @@ import tempfile
 os.environ.setdefault("TRIMTOK_DATA_DIR", tempfile.mkdtemp(prefix="tt-v553-"))
 
 from trimtok.delta_engine import _normalize_command
+from trimtok.filters import try_command_filter
 from trimtok.kv_lock import stabilize_prompt
 from trimtok.prerewrite import rewrite_argv, rewrite_command
-from trimtok.pruners import collapse_success_output
 from trimtok.signals import has_marker_head, is_important
 from trimtok.strategies.lossless_min import minify_lossless
 
@@ -91,7 +91,7 @@ def test_failed_yarn_install_is_not_collapsed():
         + ['error An unexpected error occurred: "getaddrinfo ENOTFOUND".']
     )
 
-    assert collapse_success_output("yarn install", log) == log
+    assert try_command_filter("yarn install", log) is None
 
 
 def test_successful_yarn_install_is_still_collapsed():
@@ -101,7 +101,8 @@ def test_successful_yarn_install_is_still_collapsed():
         + ["Done in 12.34s."]
     )
 
-    assert collapse_success_output("yarn install", log).startswith("[tt:success")
+    out = try_command_filter("yarn install", log)
+    assert out is not None and out.startswith("[tt:yarn]")
 
 
 # --- 6. error polarity must cover the common phrasings ---------------------

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import difflib
 import hashlib
 import json as _json
 import os
@@ -38,7 +37,6 @@ try:
     from .pruners import fold_text_structure, group_search_hits, skeletonize_code, smart_skeletonize_code
     from .toon_codec import fold_json_to_toon
     from .ccr import put as _ccr_put
-    from .strategies.lossless_min import minify_lossless
     from . import lanes
 except ImportError:
     from signals import (
@@ -66,7 +64,6 @@ except ImportError:
     from pruners import fold_text_structure, group_search_hits, skeletonize_code, smart_skeletonize_code
     from toon_codec import fold_json_to_toon
     from ccr import put as _ccr_put
-    from strategies.lossless_min import minify_lossless
     import lanes  # type: ignore
 
 _WEB_TOOLS = lanes.WEB_TOOLS
@@ -103,14 +100,6 @@ _MAX_INDEXED_LINES = 20_000  # bound duplicate-line lookup keys per session
 
 _WS_TRAIL_RE = re.compile(r"[ \t]+(?=\n|$)")
 _BLANK_RUN_RE = re.compile(r"\n{3,}")
-_UUID_RE = re.compile(
-    r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I
-)
-_SESS_RE = re.compile(r"\b20\d{6}_\d{6}_[0-9a-f]{4,}\b")
-_TS_LONG_RE = re.compile(
-    r"\b\d{4}[-/]\d{2}[-/]\d{2}[T ]\d{2}:\d{2}(:\d{2})?\b"
-)
-_TS_SHORT_RE = re.compile(r"(?<![\d:])\d{1,2}:\d{2}:\d{2}(?![\d:])")
 
 _MAX_SESSIONS = 64
 _SEEN: OrderedDict[str, dict] = OrderedDict()
@@ -262,20 +251,6 @@ def hygiene(text: str) -> tuple[str, int]:
         new = _WS_TRAIL_RE.sub("", new)
     if "\n\n\n" in new:
         new = _BLANK_RUN_RE.sub("\n\n", new)
-    return new, len(text) - len(new)
-
-
-def normalize_volatile(text: str) -> tuple[str, int]:
-    """UUID/session-id/timestamp -> stable placeholders (cache-friendly)."""
-    new = text
-    if "-" in new:
-        new = _UUID_RE.sub("<UUID>", new)
-    if "20" in new and "_" in new:
-        new = _SESS_RE.sub("<SESS>", new)
-    if "-" in new or "/" in new:
-        new = _TS_LONG_RE.sub("<TS>", new)
-    if ":" in new:
-        new = _TS_SHORT_RE.sub("<TS>", new)
     return new, len(text) - len(new)
 
 
@@ -750,7 +725,6 @@ _CODE_EXTS = frozenset({
 _TEXT_STRUCT_EXTS = frozenset({
     "md", "markdown", "rst", "txt", "yaml", "yml", "toml", "ini", "cfg", "jsonl", "log", "csv",
 })
-_READ_DELTA_CONTEXT_LINES = 12          # real lines shown +/- 12 around an edited region
 _MAX_FILE_CACHE = 64                    # per-session cached file bodies (memory bound)
 _MUTATING_TOOLS = frozenset({
     "patch", "edit_file", "write_file", "replace_in_file",
@@ -799,100 +773,32 @@ def invalidate_shell_mutations(command: str, session_id: str = "") -> int:
 
 
 def _try_merged_toon(text: str) -> str | None:
-    """Try merged-schema JSON array: unify all schemas into one TOON table with
-    null-filled missing fields. Returns compressed string or None."""
+    """Try mixed-schema JSON array encoding via merged or bucketed TOON."""
     if len(text) > 65536 or not text.lstrip().startswith("["):
         return None
     try:
-        from .toon_codec import toon_decode, strict_eq, encode
-        value = _json.loads(text)
+        from .toon_codec import encode_rows_to_toon
+        value = fast_json_loads(text)
         if not isinstance(value, list) or len(value) < 3 or not all(isinstance(r, dict) for r in value):
             return None
-        for row in value:
-            if "__tt_row__" in row:
-                return None
-        schemas = set(frozenset(r.keys()) for r in value)
+        schemas = {frozenset(r.keys()) for r in value}
         if len(schemas) < 2:
             return None  # uniform — handled by fold_json_to_toon
-        all_keys = list(dict.fromkeys(k for r in value for k in r.keys()))
-        if len(all_keys) > 64:
-            return None  # Schema too sparse, merged table would be mostly nulls
-        tagged = []
-        for i, row in enumerate(value):
-            merged = {"__tt_row__": i}
-            for k in all_keys:
-                merged[k] = row.get(k)
-            tagged.append(merged)
-        toon = encode(tagged)
-        if toon is None or len(toon) >= len(text):
+        encoded = encode_rows_to_toon(value)
+        if encoded is None:
             return None
-        # Verify round-trip: reconstruct original by stripping filled-in nulls
-        decoded = toon_decode(toon)
-        if not isinstance(decoded, list) or len(decoded) != len(tagged):
-            return None
-        restored = [None] * len(value)
-        for rec in decoded:
-            idx = rec.pop("__tt_row__", None)
-            if not isinstance(idx, int) or idx < 0 or idx >= len(restored) or restored[idx] is not None:
-                return None
-            orig_keys = set(value[idx].keys())
-            cleaned = {}
-            for k, v in rec.items():
-                if v is None and k not in orig_keys:
-                    continue
-                cleaned[k] = v
-            restored[idx] = cleaned
-        if not strict_eq(restored, value):
+        toon, _mode = encoded
+        if len(toon) >= len(text):
             return None
         ref = _ccr_put(text)
         if not ref:
             return None
-        candidate = f"[tt:json_toon_merged rows={len(value)} schemas={len(schemas)}]\n" + toon
-        return f"[@{ref}]\n" + candidate
+        candidate = f"[tt:json_toon_merged rows={len(value)} schemas={len(schemas)}]\n{toon}"
+        return f"[@{ref}]\n{candidate}"
     except Exception:
         return None
 
-def _try_mixed_schema_toon(text: str) -> str | None:
-    """Try mixed-schema JSON array bucketing. Returns compressed string or None."""
-    if len(text) > 65536 or not text.lstrip().startswith("["):
-        return None
-    try:
-        from .toon_codec import toon_decode, strict_eq
-        value = _json.loads(text)
-        if not isinstance(value, list) or len(value) < 3 or not all(isinstance(r, dict) for r in value):
-            return None
-        shapes: dict = {}
-        for index, row in enumerate(value):
-            if "__tt_row__" in row:
-                return None
-            shapes.setdefault(tuple(sorted(row)), []).append((index, row))
-        if len(shapes) < 2:
-            return None  # uniform — handled by fold_json_to_toon
-        blocks: list[str] = []
-        restored: list = [None] * len(value)
-        for bucket, indexed_rows in enumerate(shapes.values(), 1):
-            tagged = [{"__tt_row__": index, **row} for index, row in indexed_rows]
-            raw_bucket = _json.dumps(tagged, ensure_ascii=False, separators=(",", ":"))
-            table = fold_json_to_toon(raw_bucket)
-            parsed = toon_decode(table) if table != raw_bucket else _json.loads(raw_bucket)
-            if not strict_eq(parsed, tagged):
-                return None
-            for row in parsed:
-                index = row.pop("__tt_row__", None)
-                if not isinstance(index, int) or index < 0 or index >= len(restored) or restored[index] is not None:
-                    return None
-                restored[index] = row
-            blocks.append(f"##bucket {bucket} rows={len(indexed_rows)}\n" + (table if table != raw_bucket else raw_bucket))
-        if not strict_eq(restored, value):
-            return None
-        candidate = "\n".join(["[tt:json_toon_buckets]", _TOON_LEGEND, *blocks])
-        # CCR store
-        ref = _ccr_put(text)
-        if not ref:
-            return None
-        return f"[@{ref}]\n" + candidate.replace("[tt:json_toon_buckets]", f"[tt:json_toon_buckets rows={len(value)} groups={len(shapes)}; restore order by __tt_row__]", 1)
-    except Exception:
-        return None
+
 def _extract_file_args(args: Any) -> tuple[str, int | None, int | None]:
     """Extract normalized (file_path, offset, limit) from tool arguments."""
     if isinstance(args, str) and args.strip().startswith("{"):
@@ -1006,69 +912,6 @@ def _build_file_outline(text: str, line_nos: list[int] | None = None, max_items:
                 items.append("  ...")
                 break
     return "\n".join(items) if items else f"  (total {len(raw_lines)} lines)"
-
-
-def _build_read_delta(
-    prev_text: str,
-    cur_text: str,
-    cur_ref: str,
-    prev_ref: str,
-    *,
-    cur_prefixes: list[str] | None = None,
-    cur_line_nos: list[int] | None = None,
-    ctx_lines: int = _READ_DELTA_CONTEXT_LINES,
-) -> tuple[str, int]:
-    """Build a line-numbered contextual diff view of a modified file.
-
-    `prev_text` / `cur_text` are the UNPREFIXED sources; the original Hermes
-    `LINE|` prefixes are re-attached to the emitted lines so the agent can still
-    patch by real line number.
-    """
-    prev_lines = prev_text.split("\n")
-    cur_lines = cur_text.split("\n")
-    matcher = difflib.SequenceMatcher(None, prev_lines, cur_lines, autojunk=False)
-    changed_cur_indices: list[int] = []
-    for tag, _i1, _i2, j1, j2 in matcher.get_opcodes():
-        if tag != "equal":
-            changed_cur_indices.extend(range(j1, max(j1 + 1, j2)))
-
-    if not changed_cur_indices:
-        return cur_text, 0
-
-    total = len(cur_lines)
-    intervals: list[tuple[int, int]] = []
-    for idx in changed_cur_indices:
-        s = max(0, idx - ctx_lines)
-        e = min(total, idx + ctx_lines + 1)
-        if intervals and s <= intervals[-1][1]:
-            intervals[-1] = (intervals[-1][0], max(intervals[-1][1], e))
-        else:
-            intervals.append((s, e))
-
-    chunks = [
-        f"[tt:file_delta #{cur_ref} vs #{prev_ref} | {total}L total, showing modified hunks +/-{ctx_lines}L]"
-    ]
-    prev_end = 0
-    for s, e in intervals:
-        if s > prev_end:
-            l_start = cur_line_nos[prev_end] if (cur_line_nos and prev_end < len(cur_line_nos)) else (prev_end + 1)
-            l_end = cur_line_nos[s - 1] if (cur_line_nos and s - 1 < len(cur_line_nos)) else s
-            chunks.append(f"[... L{l_start}-L{l_end} ({s - prev_end} unchanged lines in #{cur_ref}) ...]")
-        for ln_idx in range(s, e):
-            prefix = cur_prefixes[ln_idx] if (cur_prefixes and ln_idx < len(cur_prefixes)) else f"{ln_idx + 1}|"
-            chunks.append(f"{prefix}{cur_lines[ln_idx]}")
-        prev_end = e
-    if prev_end < total:
-        l_start = cur_line_nos[prev_end] if (cur_line_nos and prev_end < len(cur_line_nos)) else (prev_end + 1)
-        l_end = cur_line_nos[total - 1] if (cur_line_nos and total - 1 < len(cur_line_nos)) else total
-        chunks.append(f"[... L{l_start}-L{l_end} ({total - prev_end} unchanged lines in #{cur_ref}) ...]")
-
-    delta_str = "\n".join(chunks)
-    orig_approx_len = len(cur_text) + (len(cur_lines) * 5 if cur_prefixes else 0)
-    saved = orig_approx_len - len(delta_str)
-    if saved <= 120:
-        return cur_text, 0
-    return delta_str, saved
 
 
 def _handle_read_file_v42(
@@ -1269,47 +1112,6 @@ def _handle_read_file_v42(
                 "ms": (time.perf_counter() - t0) * 1000,
             }
 
-        # Case B: the file was modified since the last read -> contextual delta.
-        if norm_path and prev_entry is not None and prev_entry.get("digest") != digest:
-            prev_raw = prev_entry.get("raw_body") or ""
-            prev_full = prev_entry.get("text", prev_raw)
-            prev_digest = prev_entry.get("digest", "")
-            # SequenceMatcher is O(n*m) on lines -- skip the delta for big files.
-            if prev_raw and n_lines <= 1500:
-                # #prev_ref ships in the header, so store the body now.
-                prev_ref = prev_digest
-                try:
-                    stored = _ccr_put(prev_full)
-                    if stored:
-                        prev_ref = stored.lstrip("#")
-                except Exception:
-                    pass
-                delta_view, _ = _build_read_delta(
-                    prev_raw, raw_body, digest, prev_ref,
-                    cur_prefixes=prefixes, cur_line_nos=line_nos,
-                )
-                d_packed = _pack(delta_view)
-                d_saved = len(result) - len(d_packed)
-                file_cache[cache_key] = {
-                    "digest": digest, "text": result, "raw_body": raw_body,
-                    "reads": 1, "stub_hits": 0, "expired": False, "skeleton_only": False,
-                }
-                if d_saved > 120:
-                    tb, ta = _tok_pair(result, d_packed)
-                    if ta < tb:
-                        return d_packed, {
-                            "gate": "ok",
-                            "kind": "file_delta",
-                            "digest": digest,
-                            "before_chars": len(result),
-                            "after_chars": len(d_packed),
-                            "saved_chars": d_saved,
-                            "est_tokens_before": tb,
-                            "est_tokens_after": ta,
-                            "fold_saved": d_saved,
-                            "ms": (time.perf_counter() - t0) * 1000,
-                        }
-
         # Record the state of this read (first read or a read we did not fold).
         if len(file_cache) >= _MAX_FILE_CACHE:
             for _old_key in list(file_cache.keys())[: len(file_cache) - _MAX_FILE_CACHE + 1]:
@@ -1447,10 +1249,15 @@ def _handle_read_file_v42(
             _jcand, _jkind = None, ""
             if toon_enabled:
                 try:
-                    from .toon_codec import fold_json_to_toon as _fold_toon
+                    from .toon_codec import fold_json_to_toon as _fold_toon, encode_rows_to_toon as _encode_rows
                     _t = _fold_toon(_jbody)
                     if _t != _jbody and len(_t) < len(_jbody):
                         _jcand, _jkind = _t, "file_toon"
+                    elif _jbody.startswith("[") and len(_jbody) <= 65536:
+                        _rows = fast_json_loads(_jbody)
+                        _enc = _encode_rows(_rows) if isinstance(_rows, list) else None
+                        if _enc is not None and len(_enc[0]) < len(_jbody):
+                            _jcand, _jkind = _enc[0], "file_toon"
                 except Exception:
                     pass
             if _jcand is None:
@@ -1501,25 +1308,6 @@ def _handle_read_file_v42(
                             "minify_saved": len(result) - len(_jcand_full) if _jkind == "file_json_min" else 0,
                             "ms": (time.perf_counter() - t0) * 1000,
                         }
-
-    # Cold first read of a file under _COLD_READ_SKELETON_MIN_CHARS:
-    # If not a targeted slice, try safe cosmetic cleanup (clean license/banners)
-    if not _is_targeted_slice(offset, limit, first_line_no, n_lines):
-        _min_res, _min_stats = minify_lossless(result)
-        if _min_stats.get("saved_chars", 0) >= 40 and len(_min_res) < len(result) and not has_marker_head(result):
-            tb, ta = _tok_pair(result, _min_res)
-            if ta < tb:
-                return _min_res, {
-                    "gate": "ok",
-                    "kind": "file_clean",
-                    "digest": digest,
-                    "before_chars": len(result),
-                    "after_chars": len(_min_res),
-                    "saved_chars": len(result) - len(_min_res),
-                    "est_tokens_before": tb,
-                    "est_tokens_after": ta,
-                    "ms": (time.perf_counter() - t0) * 1000,
-                }
 
     return result, {
         "gate": "passthrough_reference", "digest": digest,
@@ -1737,13 +1525,15 @@ def compress_tool_result(
                         )
                 # Do not fall through to generic JSON minification when the
                 # terminal pipeline already decided passthrough or reverted.
-                return result, {
+                passthrough_stats = {
                     **inner_stats,
                     "before_chars": len(result),
                     "after_chars": len(result),
                     "saved_chars": 0,
-                    "kind": inner_stats.get("kind", "terminal_envelope"),
                 }
+                if not inner_stats.get("kind"):
+                    passthrough_stats.pop("kind", None)
+                return result, passthrough_stats
         lane = lanes.web_intake(tool_name, result, t0)
         if lane is not None:
             return lane
@@ -1783,7 +1573,7 @@ def compress_tool_result(
         if deadline is not None:
             deadline.check()
         text, h_saved = hygiene(result)
-        text, v_saved = normalize_volatile(text)
+        v_saved = 0
         text, m_saved = minify_json(text)
         grouped, ss_saved = group_search_hits(text, owner=_rh, deadline=deadline)
         t_saved = 0
@@ -1841,7 +1631,7 @@ def compress_tool_result(
         if toon_enabled:
             _legend = _toon_legend(session_id)
             try:
-                # Merged-schema JSON arrays: unify all schemas into one TOON table.
+                # Mixed-schema JSON arrays: merge or bucket into TOON tables.
                 _merged = _try_merged_toon(folded)
                 if _merged is not None and len(_merged) < len(folded):
                     _cand = _legend + "\n" + _merged if "[tt:legend]" not in _merged else _merged
@@ -1852,19 +1642,6 @@ def compress_tool_result(
                         toon_kind = "json_toon_merged"
             except Exception:
                 pass
-            if not toon_used:
-                try:
-                    # Mixed-schema JSON arrays: bucket by schema, tag rows, fold each.
-                    _mixed = _try_mixed_schema_toon(folded)
-                    if _mixed is not None and len(_mixed) < len(folded):
-                        _cand = _legend + "\n" + _mixed if "[tt:legend]" not in _mixed else _mixed
-                        if len(_cand) < len(folded) and estimate_bpe_gain(folded, _cand) >= 4:
-                            t_saved = len(folded) - len(_cand)
-                            folded = _cand
-                            toon_used = True
-                            toon_kind = "json_toon_buckets"
-                except Exception:
-                    pass
             if not toon_used:
                 try:
                     _cand = fold_json_to_toon(folded)
@@ -1948,14 +1725,13 @@ def compress_tool_result(
             "skeleton": sk_saved, "search": ss_saved, "fold": f_saved,
             "template": dt_saved, "toon": t_saved, "intra": i_saved,
             "headtail": ht_saved, "minify": m_saved, "hygiene": h_saved,
-            "volatile": v_saved,
         }
         _top = max(_stage_saved, key=lambda k: _stage_saved[k])
         return new_result, {
             "gate": "ok", "digest": digest,
             # Name the winning stage: an unnamed kind made this lane (24% of all
             # tokens) unattributable in telemetry, readable only from 9 counters.
-            "kind": f"tool_{_top}" if _stage_saved[_top] > 0 else "tool_shave",
+            "kind": f"tool_{_top}",
             "lossless_tier0": bool(is_lossless_only and not head),
             "before_chars": len(result), "after_chars": len(new_result),
             "saved_chars": len(result) - len(new_result),

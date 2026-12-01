@@ -34,9 +34,9 @@ check.failed = 0
 
 check("direct-test-ccr-isolated", ccr_default_dir() == _Path(os.environ["TRIMTOK_DATA_DIR"]))
 check("terminal-json-toon-shape", plugin._terminal_shape({"kind": "json_toon"}) == "json")
-check("terminal-mixed-toon-shape", plugin._terminal_shape({"kind": "json_toon_buckets"}) == "json")
+check("terminal-mixed-toon-shape", plugin._terminal_shape({"kind": "json_toon_merged"}) == "json")
 check("tool-json-toon-shape", plugin._tool_shape({"kind": "json_toon"}) == "json")
-check("tool-mixed-toon-shape", plugin._tool_shape({"kind": "json_toon_buckets"}) == "json")
+check("tool-mixed-toon-shape", plugin._tool_shape({"kind": "json_toon_merged"}) == "json")
 
 
 # 1. small output passthrough

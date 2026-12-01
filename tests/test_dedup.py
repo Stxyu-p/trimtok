@@ -27,7 +27,6 @@ from trimtok.dedup import (
     mask_old_turns,
     mask_summary,
     minify_json,
-    normalize_volatile,
     note_turn,
     remember,
 )
@@ -55,33 +54,22 @@ SID = "test-session"
 t, s = hygiene("line1   \nline2\t\n\n\n\nline3\n")
 check("hygiene", t == "line1\nline2\n\nline3\n" and s > 0)
 
-# 2. volatile: uuid/session/ts normalized
-t2, s2 = normalize_volatile(
-    'id 123e4567-e89b-12d3-a456-426614174000 at 20260917_214935_711ce4 on 2026-09-17 21:49:35'
+# 2. identifiers and timestamps stay verbatim in tool outputs (no volatile rewrite)
+clear_session("volatile-verbatim")
+_v_lines = "\n".join(
+    f"2026-09-17 21:49:{i % 60:02d} INFO req=123e4567-e89b-12d3-a456-4266141740{i % 100:02d} step={i}"
+    for i in range(60)
 )
-check("volatile-uuid", "<UUID>" in t2 and "123e4567" not in t2)
-check("volatile-sess", "<SESS>" in t2 and "20260917_214935" not in t2)
-check("volatile-ts", "<TS>" in t2)
-# W7: short HH:MM:SS normalizes; HH:MM / file:line:col stay verbatim
-_t7, _ = normalize_volatile("10:00:05 INFO worker done")
-check("volatile-short-ts", _t7 == "<TS> INFO worker done")
-check("volatile-colon-noop", normalize_volatile("file.py:12:30 ref")[0] == "file.py:12:30 ref")
-check("volatile-hhmm-noop", normalize_volatile("ratio 16:9 video")[0] == "ratio 16:9 video")
-# W7: near-dup timestamps fold cross-turn (was reverted_gate 0%)
-clear_session("ts-near-dup")
-_a = "\n".join(f"10:00:{i % 60:02d} INFO worker done task {i} with payload data padding abcdef" for i in range(60)) + "\n" + "A" * 2200
-_b = "\n".join(f"10:01:{i % 60:02d} INFO worker done task {i} with payload data padding abcdef" for i in range(60)) + "\n" + "B" * 2200
-_, _sa = compress_tool_result("search_files", _a, session_id="ts-near-dup")
-_ob, _sb = compress_tool_result("search_files", _b, session_id="ts-near-dup")
-check("volatile-near-dup-folds", _sb["gate"] == "ok" and "[@#" in _ob)
+_v_out, _v_st = compress_tool_result("search_files", _v_lines, session_id="volatile-verbatim")
+check("volatile-uuids-preserved", "<UUID>" not in _v_out and "123e4567-e89b-12d3-a456-426614174000" in _v_out)
+check("volatile-ts-preserved", "<TS>" not in _v_out and "2026-09-17 21:49:00" in _v_out)
+check("volatile-stat-zero", _v_st.get("volatile_saved", 0) == 0)
 
-# 2b. no-op normalization stays lossless on large ordinary output
+# 2b. no-op hygiene stays lossless on large ordinary output
 ordinary = ("INFO build status line 123 process completed\n" * 22000)[:1_000_000]
 clean, clean_saved = hygiene(ordinary)
-normalized, normalized_saved = normalize_volatile(ordinary)
 check("large-hygiene-noop", clean == ordinary and clean_saved == 0)
-check("large-volatile-noop", normalized == ordinary and normalized_saved == 0)
-del ordinary, clean, normalized
+del ordinary, clean
 
 # 2c. remember keeps owner keys and hashes only when no owner is supplied
 import hashlib as _hashlib

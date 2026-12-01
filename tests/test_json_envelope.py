@@ -81,7 +81,28 @@ class TestFoldEnvelopeArray(unittest.TestCase):
         payload = json.dumps({"items": rows})
         result = fold_envelope_array(payload)
         self.assertIsNotNone(result)
-        self.assertGreaterEqual(result[0].count("##bucket"), 2)
+        cand, meta = result
+        self.assertLess(len(cand), len(payload))
+        self.assertTrue("##bucket" in cand or "__tt_row__" in cand)
+        self.assertIn(meta.get("envelope_mode"), ("merged", "buckets"))
+
+    def test_mixed_schema_overlapping_keys_merge_cleanly(self):
+        rows = (
+            [{"id": i, "name": f"svc-{i}", "role": "web"} for i in range(10)]
+            + [
+                {"id": 10, "name": "svc-10", "extra": 1},
+                {"id": 11, "name": "svc-11", "extra": 2},
+                {"id": 12, "name": "svc-12", "region": "ap"},
+                {"id": 13, "name": "svc-13", "region": "eu"},
+            ]
+        )
+        payload = json.dumps({"items": rows})
+        result = fold_envelope_array(payload)
+        self.assertIsNotNone(result)
+        cand, meta = result
+        self.assertLess(len(cand), len(payload))
+        self.assertEqual(meta.get("envelope_mode"), "merged")
+        self.assertIn("__tt_row__", cand)
 
     def test_skips_small_or_unsupported(self):
         self.assertIsNone(fold_envelope_array(json.dumps({"items": [{"a": 1}]})))

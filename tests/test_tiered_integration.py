@@ -27,7 +27,7 @@ class TestTieredIntegration(unittest.TestCase):
         self.assertIn("lossless compression", res)
         self.assertGreater(stats["saved_chars"], 0)
 
-    def test_read_file_small_code_cleans_license_safely(self):
+    def test_read_file_below_skeleton_stays_verbatim(self):
         code = (
             "1|/**\n"
             "2| * MIT License\n"
@@ -41,11 +41,8 @@ class TestTieredIntegration(unittest.TestCase):
         res, stats = compress_tool_result(
             "read_file", code, args={"path": "calc.py", "offset": 1, "limit": 2000}, min_chars=100
         )
-        self.assertEqual(stats["gate"], "ok")
-        self.assertNotIn("MIT License", res)
-        self.assertNotIn("======================================", res)
-        self.assertIn("def calculate_sum", res)
-        self.assertIn("return a + b", res)
+        self.assertEqual(stats["gate"], "passthrough_reference")
+        self.assertEqual(res, code)
 
 if __name__ == "__main__":
     unittest.main()

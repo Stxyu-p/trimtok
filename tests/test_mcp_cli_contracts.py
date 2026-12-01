@@ -40,7 +40,7 @@ def test_nonzero_exit_never_collapses_into_a_success_line():
 
     out = plugin._on_transform(command="npm install", output=_success_looking_log(), returncode=1)
 
-    assert out is None or "tt:success" not in out
+    assert out is None or "[tt:npm]" not in out
 
 
 def test_zero_exit_still_collapses():
@@ -48,7 +48,7 @@ def test_zero_exit_still_collapses():
 
     out = plugin._on_transform(command="npm install", output=_success_looking_log(), returncode=0)
 
-    assert out is not None and "tt:success" in out
+    assert out is not None and out.startswith("[tt:npm]") and "#c" in out
 
 
 def test_terminal_envelope_with_nonzero_exit_is_not_a_success():
@@ -57,7 +57,7 @@ def test_terminal_envelope_with_nonzero_exit_is_not_a_success():
 
     out = plugin._on_tool_result(tool_name="terminal", result=payload, args={"command": "npm install"})
 
-    assert out is None or "tt:success" not in out
+    assert out is None or "[tt:npm]" not in out
 
 
 def test_failed_ccr_write_does_not_emit_a_marker(monkeypatch):

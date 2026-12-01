@@ -41,8 +41,9 @@ class TestOptimizationsGroup1And2(unittest.TestCase):
         noisy_npm = "added 150 packages in 2s\n" + ("noisy npm log line\n" * 80)
         out, stats = compress_terminal("npm install", noisy_npm)
         self.assertEqual(stats.get("gate"), "ok")
-        self.assertEqual(stats.get("kind"), "success_collapse")
-        self.assertTrue(out.startswith("[tt:success"))
+        self.assertEqual(stats.get("kind"), "cmd_filter")
+        self.assertTrue(out.startswith("[tt:npm]"))
+        self.assertRegex(out, r"#c[0-9A-Za-z]+")
 
     def test_skill_view_repeat_cache_hit(self):
         skill_text = "# Skill Guide\n" + ("Important instructions line\n" * 100)

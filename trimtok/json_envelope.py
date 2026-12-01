@@ -152,17 +152,12 @@ def _omit_path(node, path):
 
 
 def fold_envelope_array(raw_text: str) -> tuple[str, dict] | None:
-    """Fold an array of records nested inside a JSON object into TOON buckets.
-
-    Mixed-schema rows are bucketed by key set so a single odd row cannot veto
-    the whole table. Small buckets (< MIN_ROWS) serialize as compact JSON while
-    uniform buckets >= MIN_ROWS encode as verified TOON tables.
-    """
+    """Fold an array of records nested inside a JSON object via uniform/merged/bucket TOON."""
     try:
-        from .toon_codec import _encode_doc, _strict_eq, toon_decode
+        from .toon_codec import encode_rows_to_toon
     except Exception:
         try:
-            from toon_codec import _encode_doc, _strict_eq, toon_decode  # type: ignore
+            from toon_codec import encode_rows_to_toon  # type: ignore
         except Exception:
             return None
     data = _parse_json_object(raw_text)
@@ -172,66 +167,19 @@ def fold_envelope_array(raw_text: str) -> tuple[str, dict] | None:
     if not found:
         return None
     path, rows = max(found, key=lambda item: len(item[1]))
-    if len({frozenset(row.keys()) for row in rows}) > MAX_FIELDS:
+    encoded = encode_rows_to_toon(rows, min_rows=MIN_ROWS, max_schemas=MAX_FIELDS)
+    if encoded is None:
         return None
-
-    buckets: dict[tuple, list[tuple[int, dict]]] = {}
-    for index, row in enumerate(rows):
-        if "__tt_row__" in row:
-            return None
-        buckets.setdefault(tuple(sorted(row)), []).append((index, row))
-    if not buckets:
-        return None
-
-    blocks: list[str] = []
-    restored: list = [None] * len(rows)
-    any_toon = False
-    for bucket_id, indexed in enumerate(buckets.values(), 1):
-        tagged = [{"__tt_row__": index, **row} for index, row in indexed]
-        table: str | None = None
-        decoded = None
-        if len(tagged) >= MIN_ROWS:
-            try:
-                table = _encode_doc(tagged)
-                if table is not None:
-                    decoded = toon_decode(table)
-                    if not (isinstance(decoded, list) and _strict_eq(decoded, tagged)):
-                        table = None
-                        decoded = None
-            except Exception:
-                table = None
-                decoded = None
-
-        if table is not None and decoded is not None:
-            any_toon = True
-            for record in decoded:
-                index = record.pop("__tt_row__", None)
-                if not isinstance(index, int) or not 0 <= index < len(restored) or restored[index] is not None:
-                    return None
-                restored[index] = record
-            blocks.append(f"##bucket {bucket_id} rows={len(indexed)}\n{table}")
-        else:
-            # Small/odd bucket falls back to compact JSON so a single outlier row never vetoes the table
-            try:
-                compact = json.dumps(tagged, ensure_ascii=False, separators=(",", ":"))
-            except Exception:
-                return None
-            for index, row in indexed:
-                if restored[index] is not None:
-                    return None
-                restored[index] = row
-            blocks.append(f"##bucket {bucket_id} rows={len(indexed)} format=json\n{compact}")
-
-    if not any_toon or restored != rows:
-        return None
+    body, mode = encoded
 
     siblings = _omit_path(data, path)
     header = f"@envelope:{json.dumps(siblings, ensure_ascii=False, separators=(',', ':'))}"
     label = f"@{_path_label(path)}[{len(rows)}]"
-    candidate = "\n".join([header, label, *blocks])
+    candidate = "\n".join([header, label, body])
     if len(candidate) >= len(raw_text):
         return None
     return candidate, {
         "envelope_path": _path_label(path),
         "envelope_rows": len(rows),
+        "envelope_mode": mode,
     }
