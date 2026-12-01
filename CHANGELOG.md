@@ -4,6 +4,19 @@ All notable changes to trimtok are documented here.
 
 ## [Unreleased]
 
+### Fixed (context engine — measured on tool-call behaviour, not chars)
+- **Per-tool stash policy.** A stashed result the model still needs costs a full re-call.
+  Measured across 28 real sessions (11,587 tool calls, 80.7% exact repeats): a first call
+  whose result was **stubbed** was repeated later **39.1%** of the time vs **26.5%** when
+  the result was plain. By tool: **web_search 100%**, **skill_view 100%**, search_files
+  42.9%, read_file 41.7%, terminal 22.3%.
+  Now: `web_search`, `web_extract`, `memory_search`, `memory_show`, `memory_list`,
+  `skills_list`, `vision_analyze` are never stashed; `skill_view` needs 6x
+  `min_stash_chars` and `read_file`/`search_files` 4x before a stub is worth it.
+  Measured on four real transcripts: 20 stubs removed (14 vision_analyze, 2 web_search,
+  1 skill_view, 1 read_file, 2 more) at **zero compression cost** — 93.8% -> 93.8% and
+  91.1% -> 91.1%.
+
 ### Fixed (context engine, measured on live Hermes transcripts)
 - **CCR TTL 24h -> 168h (7 days).** A `#ref` stub stays in the transcript for weeks, so
   anything older than a day was a promise the store could not keep: measured 30 of

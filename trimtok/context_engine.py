@@ -70,6 +70,14 @@ _RECALL_MARKER = "[tt:recall"
 _MAX_RECALL_HITS = 3
 _MAX_RECALL_TERMS = 4
 _MAX_REF_CHECKS = 400  # distinct refs checked per compaction (SQLite lookup each)
+# A stashed result the model still needs costs a full re-call. Measured on 28 real
+# sessions: web_search and skill_view stubs were re-called 100% of the time,
+# read_file/search_files 42%, terminal 22%. Only bulk output is worth stashing.
+_NEVER_STASH_TOOLS = frozenset({
+    "web_search", "web_extract", "memory_search", "memory_show", "memory_list",
+    "skills_list", "vision_analyze",
+})
+_STASH_SIZE_MULTIPLE = {"skill_view": 6, "read_file": 4, "search_files": 4}
 _STRUCTURAL_BACKOFF_S = 60.0
 _ANTI_THRASH_RECOVERY_S = 300.0
 _ANTI_THRASH_STRIKES = 2
@@ -976,12 +984,18 @@ class TrimtokContextEngine(ContextEngine):
         skill_names: Optional[dict[str, str]] = None,
         session_gen: Optional[int] = None,
     ) -> Optional[str]:
+        tool_name = str(msg.get("name") or msg.get("tool_name") or "").strip()
+        tool = tool_name.lower()
+        if tool in _NEVER_STASH_TOOLS:
+            return None
+        multiple = _STASH_SIZE_MULTIPLE.get(tool, 1)
+        if multiple > 1 and len(content) < self.min_stash_chars * multiple:
+            return None
         ref = self._store_ccr(content)
         if not ref:
             return None
         self._record_session_ref(ref, gen=session_gen)
         lines = content.count("\n") + 1
-        tool_name = str(msg.get("name") or msg.get("tool_name") or "").strip()
         label = f"{tool_name} result" if tool_name else "tool result"
         preview = self._preview_line(content)
         stub = f"[tt:stashed {label} ({lines} lines, {len(content):,} chars) · trimtok_retrieve '{ref}']"

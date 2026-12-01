@@ -294,7 +294,7 @@ class TestContextEngineUpgradedLayers(unittest.TestCase):
             context_length=10_000, threshold_percent=0.50, protect_first_n=1, protect_last_n=1,
             target_ratio=0.50,
         )
-        skill_body = "Step 1: follow strict SOP rules\n" * 120
+        skill_body = "Step 1: follow strict SOP rules\n" * 500  # > 6x min_stash_chars: only a giant SOP is stashed
         msgs = [
             {"role": "system", "content": "sys"},
             {"role": "user", "content": "start"},
@@ -315,9 +315,9 @@ class TestContextEngineUpgradedLayers(unittest.TestCase):
 
         # Tier 2 folding preserves the SKILL_PRUNED marker in ## Pruned Skills
         long_msgs = msgs[:5] + [
-            {"role": "user", "content": f"Turn {i} " + ("detail " * 150)} for i in range(6)
+            {"role": "user", "content": f"Turn {i} " + ("detail " * 150)} for i in range(24)
         ] + [{"role": "user", "content": "latest"}, {"role": "assistant", "content": "ok"}]
-        t2 = engine.compress(long_msgs, current_tokens=6000)
+        t2 = engine.compress(long_msgs, current_tokens=60000)
         handoff = next(m for m in t2 if m.get("_compressed_summary"))
         self.assertIn("## Pruned Skills", handoff["content"])
         self.assertIn("reload with skill_view(name='trimtok')", handoff["content"])
@@ -467,6 +467,27 @@ class TestDeadRefAnnotation(unittest.TestCase):
         self.assertEqual(ccr.DEFAULT_TTL_HOURS, 168)
         ref = ccr.put("ttl probe " + "y" * 200)
         self.assertIsNotNone(ccr.get(ref))  # default read honours the new TTL
+
+
+class TestStashPolicy(unittest.TestCase):
+    """Only bulk output is worth stashing: a stub the model still needs = a re-call."""
+
+    def test_never_stash_tools(self):
+        engine = TrimtokContextEngine()
+        for tool in ("web_search", "web_extract", "memory_search", "memory_show", "skills_list"):
+            self.assertIsNone(engine._stash_tool_content({"name": tool}, "x" * 100_000), tool)
+
+    def test_size_multiple_tools_need_a_bigger_payload(self):
+        engine = TrimtokContextEngine()
+        # read_file/search_files are re-read ~42% of the time: keep ordinary reads.
+        self.assertIsNone(engine._stash_tool_content({"name": "read_file"}, "x" * 4_000))
+        self.assertIsNotNone(engine._stash_tool_content({"name": "read_file"}, "x" * 20_000))
+        self.assertIsNone(engine._stash_tool_content({"name": "skill_view"}, "x" * 4_000))
+        self.assertIsNotNone(engine._stash_tool_content({"name": "skill_view"}, "x" * 20_000))
+
+    def test_bulk_tools_still_stash(self):
+        engine = TrimtokContextEngine()
+        self.assertIsNotNone(engine._stash_tool_content({"name": "terminal"}, "x" * 3_000))
 
 
 if __name__ == "__main__":
