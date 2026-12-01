@@ -101,10 +101,11 @@ Two different populations, never combined:
 
 | Source | What it is | Number |
 | --- | --- | --- |
-| `eval/` corpus (`v5.9.8`) | 32 fixed payloads, 1,135,441 chars, reproducible | **74.98%** char reduction (`851,327` chars), **0** unproven chars |
-| `eval/fix_accuracy.py` (`v5.9.8`) | Bug-locate accuracy after folding (no LLM) | **8/8 (100%)** LOCATE, **54.4%** token reduction (`56,933 → 25,956`) |
-| `eval/decision_eval.py` (`v5.9.8`) | Critical action tokens retained | **9/9 (100%)** tokens retained, **91.2%** mean reduction |
-| `usage.jsonl` (5.9.4 cohort, 2026-11-15) | Real hook traffic, chars delivered | 33.2% on 414 events |
+| `eval/` corpus (`v5.9.9`) | 32 fixed payloads, 1,135,441 chars, reproducible | **72.53%** char reduction (`823,487` chars), **0** unproven chars |
+| `eval/fix_accuracy.py` (`v5.9.9`) | Bug-locate accuracy after folding (no LLM) | **8/8 (100%)** LOCATE, **53.9%** token reduction (`59,609 → 27,463`) |
+| `eval/decision_eval.py` (`v5.9.9`) | Critical action tokens retained | **9/9 (100%)** tokens retained, **91.2%** mean reduction |
+| `usage.jsonl` (5.9.8 cohort, 2026-12-01) | Real hook traffic, chars delivered | **19.4%** on 4,008 events |
+| `usage.jsonl` (5.9.4 cohort, 2026-11-15) | Historical, same method | 33.2% on 414 events |
 
 Production telemetry records characters, not model tokens, and a lane that
 reports 0% is usually a deliberate passthrough (a targeted line-range read or

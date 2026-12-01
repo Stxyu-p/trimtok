@@ -16,6 +16,9 @@ All notable changes to trimtok are documented here.
   mixed `=== label ===` output folds per section (head 8 / tail 4), keeping fault lines.
   Targets the 47 `no_fold` reverts / 159 KB shipped verbatim in 4 days.
 - **TOON legend once per session:** full legend on the first table, compact after.
+- **Published corpus number moved down, cause stated:** `eval/` 32-payload reduction
+  goes 72.77% -> 72.53% (-2,799 chars) because the net-gain floor refuses those folds.
+  That is the trade: 58% of emitted headers bought 0.7% of the savings.
 
 ### Added
 - **Write-safety guardrail (`trimtok/guard.py`, `pre_tool_call`, `trimtok guard-check`):**

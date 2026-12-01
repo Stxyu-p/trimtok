@@ -30,11 +30,11 @@ failed transform passes the original through untouched.
   savings. `eval/audit_honesty.py` recomputes claimed vs proven savings and reports
   the gap; telemetry is reported per release so a fixed bucket cannot hide inside
   an all-versions average.
-- Measured on a fixed 32-payload corpus (1,135,441 chars, v5.9.8): **72.77%**
-  proven character reduction (826,286 chars, `eval/audit_honesty.py`) with
+- Measured on a fixed 32-payload corpus (1,135,441 chars, v5.9.9): **72.53%**
+  proven character reduction (823,487 chars, `eval/audit_honesty.py`) with
   **0 unproven characters** and 0 gate failures (`SKILL.md` and instruction
   files pass through verbatim under `passthrough_policy`); **8/8 (100%)**
-  fix-locate accuracy at 53.8% token reduction (`58,224 -> 26,905 tok`);
+  fix-locate accuracy at 53.9% token reduction (`59,609 -> 27,463 tok`);
   **9/9 (100%)** decision-equivalence tokens retained; **1,000/1,000** fuzz pass.
 - Standalone health & write-safety guardrails: `trimtok doctor --json` (and
   MCP `trimtok_status(action="doctor")`) verifies SQLite integrity, CCR FTS5

@@ -69,9 +69,9 @@ Numbers from different populations are never mixed:
 
 | Suite | Metric | Verified Result |
 | :--- | :--- | :--- |
-| **32-payload honesty audit** (`eval/audit_honesty.py`) | Proven vs. claimed reduction | **72.77%** (`826,286 / 1,135,441 chars`), **0 unproven chars** |
-| **32-payload timed gate run** (`eval/eval_real.py`) | Gate contract & latency guard | **0 gate failures** (`64.76%`–`72.77%` under `200 ms` deadline) |
-| **Fix-locate benchmark** (`eval/fix_accuracy.py`) | Bug still locatable after folding | **8 / 8 (100%)** at **53.8% token reduction** (`58,224 → 26,905 tok`) |
+| **32-payload honesty audit** (`eval/audit_honesty.py`) | Proven vs. claimed reduction | **72.53%** (`823,487 / 1,135,441 chars`), **0 unproven chars** |
+| **32-payload timed gate run** (`eval/eval_real.py`) | Gate contract & latency guard | **0 gate failures**, **72.53%** reduction, **p95 67.4 ms** under the `200 ms` deadline |
+| **Fix-locate benchmark** (`eval/fix_accuracy.py`) | Bug still locatable after folding | **8 / 8 (100%)** at **53.9% token reduction** (`59,609 → 27,463 tok`) |
 | **Decision equivalence** (`eval/decision_eval.py`) | Critical action tokens retained | **9 / 9 (100%)** across 3 scenarios (`91.2%` mean reduction) |
 | **Adversarial fuzzing** (`eval/fuzz_adversarial_1000.py`) | 1,000 hostile vectors | **1,000 / 1,000**, **0 exceptions**, **0% payload inflation** |
 

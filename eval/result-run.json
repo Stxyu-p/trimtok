@@ -3,13 +3,13 @@
   "label": "run",
   "payloads": 32,
   "before_chars": 1135441,
-  "after_chars": 286217,
-  "saved_chars": 849224,
-  "reduction_pct": 74.79,
+  "after_chars": 311954,
+  "saved_chars": 823487,
+  "reduction_pct": 72.53,
   "gate_fail_payloads": 0,
-  "touched": 22,
-  "ms_total": 805.2,
-  "ms_p95": 84.2
+  "touched": 19,
+  "ms_total": 799.1,
+  "ms_p95": 67.4
  },
  "rows": [
   {
@@ -25,7 +25,7 @@
    "shape": "",
    "refs": 2,
    "missing": 569,
-   "ms": 44.2,
+   "ms": 60.9,
    "fails": []
   },
   {
@@ -41,7 +41,7 @@
    "shape": "",
    "refs": 2,
    "missing": 437,
-   "ms": 22.9,
+   "ms": 20.1,
    "fails": []
   },
   {
@@ -49,15 +49,15 @@
    "kind": "read_file",
    "tool": "read_file",
    "before": 21948,
-   "after": 7379,
-   "saved": 14569,
-   "pct": 66.38,
+   "after": 11217,
+   "saved": 10731,
+   "pct": 48.89,
    "gate": "ok",
    "reason": "",
    "shape": "",
    "refs": 2,
-   "missing": 146,
-   "ms": 7.9,
+   "missing": 116,
+   "ms": 35.6,
    "fails": []
   },
   {
@@ -73,7 +73,7 @@
    "shape": "",
    "refs": 2,
    "missing": 334,
-   "ms": 20.9,
+   "ms": 17.6,
    "fails": []
   },
   {
@@ -89,7 +89,7 @@
    "shape": "",
    "refs": 2,
    "missing": 896,
-   "ms": 44.3,
+   "ms": 55.4,
    "fails": []
   },
   {
@@ -105,7 +105,7 @@
    "shape": "",
    "refs": 2,
    "missing": 109,
-   "ms": 11.5,
+   "ms": 12.5,
    "fails": []
   },
   {
@@ -121,7 +121,7 @@
    "shape": "",
    "refs": 2,
    "missing": 458,
-   "ms": 19.0,
+   "ms": 19.1,
    "fails": []
   },
   {
@@ -129,15 +129,15 @@
    "kind": "read_file",
    "tool": "read_file",
    "before": 12194,
-   "after": 8490,
-   "saved": 3704,
-   "pct": 30.38,
+   "after": 9454,
+   "saved": 2740,
+   "pct": 22.47,
    "gate": "ok",
    "reason": "",
    "shape": "",
    "refs": 2,
-   "missing": 28,
-   "ms": 4.8,
+   "missing": 20,
+   "ms": 5.6,
    "fails": []
   },
   {
@@ -153,7 +153,7 @@
    "shape": "",
    "refs": 2,
    "missing": 80,
-   "ms": 17.0,
+   "ms": 15.3,
    "fails": []
   },
   {
@@ -161,15 +161,15 @@
    "kind": "read_file",
    "tool": "read_file",
    "before": 12299,
-   "after": 3520,
-   "saved": 8779,
-   "pct": 71.38,
-   "gate": "ok",
-   "reason": "",
+   "after": 12299,
+   "saved": 0,
+   "pct": 0.0,
+   "gate": "passthrough_policy",
+   "reason": "instruction_file",
    "shape": "",
-   "refs": 2,
-   "missing": 33,
-   "ms": 5.5,
+   "refs": 0,
+   "missing": 0,
+   "ms": 0.1,
    "fails": []
   },
   {
@@ -177,15 +177,15 @@
    "kind": "read_file",
    "tool": "read_file",
    "before": 13505,
-   "after": 4827,
-   "saved": 8678,
-   "pct": 64.26,
-   "gate": "ok",
-   "reason": "",
+   "after": 13505,
+   "saved": 0,
+   "pct": 0.0,
+   "gate": "passthrough_policy",
+   "reason": "instruction_file",
    "shape": "",
-   "refs": 2,
-   "missing": 147,
-   "ms": 5.0,
+   "refs": 0,
+   "missing": 0,
+   "ms": 0.1,
    "fails": []
   },
   {
@@ -193,15 +193,15 @@
    "kind": "read_file",
    "tool": "read_file",
    "before": 15550,
-   "after": 7966,
-   "saved": 7584,
-   "pct": 48.77,
-   "gate": "ok",
-   "reason": "",
+   "after": 15550,
+   "saved": 0,
+   "pct": 0.0,
+   "gate": "passthrough_policy",
+   "reason": "instruction_file",
    "shape": "",
-   "refs": 2,
-   "missing": 181,
-   "ms": 6.8,
+   "refs": 0,
+   "missing": 0,
+   "ms": 0.1,
    "fails": []
   },
   {
@@ -217,7 +217,7 @@
    "shape": "",
    "refs": 0,
    "missing": 0,
-   "ms": 3.6,
+   "ms": 4.3,
    "fails": []
   },
   {
@@ -233,7 +233,7 @@
    "shape": "",
    "refs": 2,
    "missing": 298,
-   "ms": 11.4,
+   "ms": 22.9,
    "fails": []
   },
   {
@@ -265,7 +265,7 @@
    "shape": "",
    "refs": 0,
    "missing": 0,
-   "ms": 0.2,
+   "ms": 0.1,
    "fails": []
   },
   {
@@ -289,15 +289,15 @@
    "kind": "terminal",
    "tool": "terminal",
    "before": 14993,
-   "after": 5694,
-   "saved": 9299,
-   "pct": 62.02,
+   "after": 3591,
+   "saved": 11402,
+   "pct": 76.05,
    "gate": "ok",
    "reason": "",
    "shape": "",
    "refs": 1,
-   "missing": 129,
-   "ms": 19.3,
+   "missing": 178,
+   "ms": 15.0,
    "fails": []
   },
   {
@@ -305,15 +305,15 @@
    "kind": "terminal",
    "tool": "terminal",
    "before": 436267,
-   "after": 50865,
-   "saved": 385402,
-   "pct": 88.34,
+   "after": 50892,
+   "saved": 385375,
+   "pct": 88.33,
    "gate": "ok",
    "reason": "",
    "shape": "",
    "refs": 1,
    "missing": 1806,
-   "ms": 278.3,
+   "ms": 252.7,
    "fails": []
   },
   {
@@ -321,15 +321,15 @@
    "kind": "terminal",
    "tool": "terminal",
    "before": 163552,
-   "after": 41057,
-   "saved": 122495,
-   "pct": 74.9,
+   "after": 40660,
+   "saved": 122892,
+   "pct": 75.14,
    "gate": "ok",
    "reason": "",
    "shape": "",
    "refs": 1,
-   "missing": 796,
-   "ms": 84.2,
+   "missing": 800,
+   "ms": 86.5,
    "fails": []
   },
   {
@@ -337,15 +337,15 @@
    "kind": "terminal",
    "tool": "terminal",
    "before": 102869,
-   "after": 37226,
-   "saved": 65643,
-   "pct": 63.81,
+   "after": 35376,
+   "saved": 67493,
+   "pct": 65.61,
    "gate": "ok",
    "reason": "",
    "shape": "",
    "refs": 1,
-   "missing": 775,
-   "ms": 107.1,
+   "missing": 784,
+   "ms": 65.5,
    "fails": []
   },
   {
@@ -361,7 +361,7 @@
    "shape": "",
    "refs": 0,
    "missing": 0,
-   "ms": 1.1,
+   "ms": 1.4,
    "fails": []
   },
   {
@@ -393,7 +393,7 @@
    "shape": "",
    "refs": 1,
    "missing": 24,
-   "ms": 8.5,
+   "ms": 25.4,
    "fails": []
   },
   {
@@ -409,7 +409,7 @@
    "shape": "",
    "refs": 0,
    "missing": 0,
-   "ms": 1.9,
+   "ms": 2.2,
    "fails": []
   },
   {
@@ -457,7 +457,7 @@
    "shape": "",
    "refs": 1,
    "missing": 73,
-   "ms": 2.6,
+   "ms": 4.2,
    "fails": []
   },
   {
@@ -473,7 +473,7 @@
    "shape": "",
    "refs": 0,
    "missing": 0,
-   "ms": 2.0,
+   "ms": 2.3,
    "fails": []
   },
   {
@@ -489,7 +489,7 @@
    "shape": "",
    "refs": 0,
    "missing": 0,
-   "ms": 0.9,
+   "ms": 2.9,
    "fails": []
   },
   {
@@ -500,12 +500,12 @@
    "after": 12090,
    "saved": 0,
    "pct": 0.0,
-   "gate": "reverted_gate",
-   "reason": "no_gain_fold",
+   "gate": "passthrough_policy",
+   "reason": "skill_sop_verbatim",
    "shape": "",
    "refs": 0,
    "missing": 0,
-   "ms": 11.1,
+   "ms": 2.6,
    "fails": []
   },
   {
@@ -513,15 +513,15 @@
    "kind": "tool",
    "tool": "read_file",
    "before": 93470,
-   "after": 2457,
-   "saved": 91013,
-   "pct": 97.37,
+   "after": 2674,
+   "saved": 90796,
+   "pct": 97.14,
    "gate": "ok",
    "reason": "",
    "shape": "",
    "refs": 2,
-   "missing": 389,
-   "ms": 61.9,
+   "missing": 388,
+   "ms": 67.4,
    "fails": []
   }
  ]
