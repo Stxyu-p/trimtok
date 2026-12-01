@@ -4,6 +4,17 @@ All notable changes to trimtok are documented here.
 
 ## [Unreleased]
 
+### Added
+- **`scripts/noise_report.py` — the honest scoreboard.** Three populations, never mixed:
+  noise inventory by class (reasoning share, mechanical redundancy: duplicate/template lines,
+  JSON indentation + repeated keys, install noise, ANSI/progress), tool-call behaviour
+  (exact repeats, re-calls after a stub/marked/plain result, near-duplicate replies, error
+  rate, tiny results), and trimtok's own gates/savings per version. Savings use
+  `sum(saved)/sum(before)` only; the `1 - after/before` formula is asserted against in
+  `tests/test_noise_report.py` because passthrough rows carry `after=0`.
+  Current reading (30 sessions): mechanical noise **8.4%** of tool output vs **18.5%**
+  claimed savings, reasoning **58.3%** of all text, stubs re-called **75%** (3/4).
+
 ### Fixed (context engine — the largest noise class, measured)
 - **Drop past reasoning.** Measured across the live transcript: **reasoning = 22.4M chars,
   40.6% of all active text** (6.6M in the 30 most recent sessions alone), and the engine
