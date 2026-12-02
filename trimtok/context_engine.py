@@ -61,9 +61,10 @@ _SKILL_PRUNED_MARKER_RE = re.compile(
 _MAX_PRUNED_SKILL_MARKERS = 20
 
 _REF_RE = re.compile(r"(?<![0-9A-Za-z])#c[0-9a-zA-Z]{1,16}\b")
-_PATH_RE = re.compile(r"(?:[A-Za-z]:\\|/)?[\w./\\-]+\.(?:py|ts|tsx|js|jsx|json|yaml|yml|md|toml|sql|sh|ps1|rs|go)")
+_PATH_RE = re.compile(r"(?:[A-Za-z]:[\\/]|/)?[\w./\\-]+\.(?:py|ts|tsx|js|jsx|json|jsonl|yaml|yml|md|toml|sql|sh|ps1|rs|go|txt|log|db|sqlite3|csv|html|css|cfg|ini)")
 # Quantities the checkpoint must keep visible (counts, durations, sizes, ratios).
 _QTY_RE = re.compile(r"\b\d[\d,]{2,}\s?(?:chars|tokens|ms|s|%|KB|MB|GB|lines|rows|events|fails)\b")
+_SYMBOL_RE = re.compile(r"\b(?:[A-Za-z_][A-Za-z0-9]*_[A-Za-z0-9_]+|[A-Z][a-z]+[A-Z][A-Za-z0-9]+|[a-z]+[A-Z][A-Za-z0-9]+)\b")
 _BACKTICK_RE = re.compile(r"`([^`\n]{3,64})`")
 _IDENT_RE = re.compile(r"\b(?:[a-z]+_[a-z0-9_]{2,}|[A-Z][a-z]+[A-Z][A-Za-z0-9]*|[A-Z]{2,}_[A-Z0-9_]+)\b")
 _HTML_TAG_RE = re.compile(r"</?b>")
@@ -1230,64 +1231,102 @@ class TrimtokContextEngine(ContextEngine):
         prior_summary: str = "",
         focus_topic: Optional[str] = None,
     ) -> str:
-        """Zero-LLM structured checkpoint extracting goals, conclusions, tools/files, errors, and #refs."""
+        """Zero-LLM structured checkpoint extracting goals, conclusions, tools/files, symbols, errors, and #refs."""
         is_important = _load_is_important()
         user_goals: list[str] = []
         assistant_notes: list[str] = []
         tools_used: list[str] = []
-        paths_seen: list[str] = []
         fault_lines: list[str] = []
-        key_values: list[str] = []
         refs_seen: list[str] = []
+        # Recency + frequency counters: key -> [weighted_hits, last_msg_idx]
+        path_scores: dict[str, list[int]] = {}
+        qty_scores: dict[str, list[int]] = {}
+        sym_scores: dict[str, list[int]] = {}
 
-        for msg in middle:
+        def _bump(store: dict[str, list[int]], key: str, msg_idx: int, weight: int = 1) -> None:
+            entry = store.get(key)
+            if entry is None:
+                store[key] = [weight, msg_idx]
+            else:
+                entry[0] += weight
+                entry[1] = msg_idx
+
+        def _append_latest(items: list[str], value: str) -> None:
+            if not value:
+                return
+            if value in items:
+                items.remove(value)
+            items.append(value)
+
+        def _harvest_anchors(text: str, msg_idx: int, *, weight: int = 1) -> None:
+            sample = text if len(text) <= 12_000 else (text[:6_000] + "\n" + text[-6_000:])
+            for p in _PATH_RE.findall(sample):
+                if len(p) <= 140:
+                    _bump(path_scores, p, msg_idx, weight=weight)
+            for q in _QTY_RE.findall(sample):
+                clean_q = q.strip()
+                if clean_q:
+                    _bump(qty_scores, clean_q, msg_idx, weight=weight)
+            for sym in _SYMBOL_RE.findall(sample):
+                if 12 <= len(sym) <= 64:
+                    _bump(sym_scores, sym, msg_idx, weight=weight)
+
+        total_msgs = max(len(middle), 1)
+        for msg_idx, msg in enumerate(middle):
             role = msg.get("role")
             content = msg.get("content")
             text = content if isinstance(content, str) else ""
 
             for ref in _REF_RE.findall(text):
-                if ref not in refs_seen and len(refs_seen) < 20:
-                    refs_seen.append(ref)
+                _append_latest(refs_seen, ref)
 
             if role == "user" and text.strip():
                 snippet = self._preview_line(text, max_chars=160)
-                if snippet and snippet not in user_goals and len(user_goals) < 40:
-                    user_goals.append(snippet)
+                _append_latest(user_goals, snippet)
+                _harvest_anchors(text, msg_idx, weight=3)
             elif role == "assistant":
                 if text.strip():
                     snippet = self._preview_line(text, max_chars=160)
-                    if snippet and snippet not in assistant_notes and len(assistant_notes) < 40:
-                        assistant_notes.append(snippet)
+                    _append_latest(assistant_notes, snippet)
+                    _harvest_anchors(text, msg_idx, weight=2)
                 for tc in msg.get("tool_calls") or []:
                     if isinstance(tc, dict):
                         fn = tc.get("function") or {}
                         tname = str(fn.get("name") or "").strip()
-                        if tname and tname not in tools_used and len(tools_used) < 16:
-                            tools_used.append(tname)
+                        if tname:
+                            _append_latest(tools_used, tname)
                         args_str = str(fn.get("arguments") or "")
                         for p in _PATH_RE.findall(args_str):
-                            if p not in paths_seen and len(paths_seen) < 16:
-                                paths_seen.append(p)
+                            if len(p) <= 140:
+                                _bump(path_scores, p, msg_idx, weight=3)
                         for ref in _REF_RE.findall(args_str):
-                            if ref not in refs_seen and len(refs_seen) < 20:
-                                refs_seen.append(ref)
+                            _append_latest(refs_seen, ref)
             elif role == "tool" and text:
                 for idx, ln in enumerate(text.splitlines()):
-                    if idx >= 400 or len(fault_lines) >= 40:
+                    if idx >= 400:
                         break
                     if is_important(ln):
                         clean = " ".join(ln.strip().split())[:160]
-                        if clean and clean not in fault_lines:
-                            fault_lines.append(clean)
-                # The checkpoint must carry the factual spine, not just prose:
-                # measured tail 24.6% / checkpoint 2.3% / ref 72.8% without this.
-                for p in _PATH_RE.findall(text):
-                    if p not in paths_seen and len(paths_seen) < 16:
-                        paths_seen.append(p)
-                for q in _QTY_RE.findall(text):
-                    clean_q = q.strip()
-                    if clean_q not in key_values and len(key_values) < 8:
-                        key_values.append(clean_q)
+                        _append_latest(fault_lines, clean)
+                _harvest_anchors(text, msg_idx, weight=1)
+
+        def _rank_top(store: dict[str, list[int]], limit: int) -> list[str]:
+            # Balance recurrence (weighted hits) with recency (last_msg_idx / total_msgs).
+            ranked = sorted(
+                store.items(),
+                key=lambda kv: (kv[1][0] * 2.0 + (kv[1][1] / total_msgs) * 3.0, kv[1][1]),
+                reverse=True,
+            )
+            return [k for k, _ in ranked[:limit]]
+
+        user_goals = user_goals[-40:]
+        assistant_notes = assistant_notes[-40:]
+        tools_used = tools_used[-16:]
+        fault_lines = fault_lines[-40:]
+        refs_seen = refs_seen[-20:]
+        paths_seen = _rank_top(path_scores, 48)
+        key_values = _rank_top(qty_scores, 24)
+        key_symbols = _rank_top(sym_scores, 48)
 
         sections: list[str] = []
         if focus_topic:
@@ -1306,6 +1345,8 @@ class TrimtokContextEngine(ContextEngine):
             if paths_seen:
                 bits.append(f"- Files: {', '.join(paths_seen)}")
             sections.append("## Workspace Activity\n" + "\n".join(bits))
+        if key_symbols:
+            sections.append("## Key Symbols\n- " + ", ".join(key_symbols))
         if fault_lines:
             sections.append("## Errors Observed\n" + "\n".join(f"- {f}" for f in fault_lines))
         if key_values:

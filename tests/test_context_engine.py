@@ -571,6 +571,27 @@ class TestCheckpointFacts(unittest.TestCase):
         self.assertIn("## Errors Observed", ck)
         self.assertIn("ValueError: boom", ck)
 
+    def test_checkpoint_prefers_recurrent_and_recent_paths_and_symbols(self):
+        engine = TrimtokContextEngine(context_length=4_000, threshold_percent=0.5, target_ratio=0.4)
+        middle = []
+        for i in range(60):
+            middle.append({
+                "role": "tool",
+                "tool_name": "terminal",
+                "tool_call_id": f"c{i}",
+                "content": f"checked C:/proj/old_file_{i}.py\nfound 1,{i:03d} rows\n",
+            })
+        # Touch a late file + symbol repeatedly across assistant/tool turns
+        for j in range(3):
+            middle.append({
+                "role": "assistant",
+                "content": f"Updating C:/proj/active_target.py via compute_salience_score ({j})",
+            })
+        ck = engine._build_deterministic_checkpoint(middle)
+        self.assertIn("C:/proj/active_target.py", ck)
+        self.assertIn("## Key Symbols", ck)
+        self.assertIn("compute_salience_score", ck)
+
 
 if __name__ == "__main__":
     unittest.main()
