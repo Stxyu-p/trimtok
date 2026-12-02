@@ -37,13 +37,6 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-fast = [
-    "tiktoken>=0.7.0",
-    "rapidfuzz>=3.9.0",
-    "jiter>=0.5.0",
-    "msgspec>=0.18.0",
-    "zstandard>=0.22.0",
-]
 dev = ["pytest>=8.0.0"]
 multilang = [
     "tree-sitter>=0.23",

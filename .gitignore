@@ -29,3 +29,5 @@ tt-*/
 tmp*/
 pytest-of-*/
 data-gym-cache/
+eval/before.json
+eval/result-*.json

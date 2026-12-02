@@ -10,25 +10,27 @@ import time
 from functools import lru_cache
 from typing import Any
 
-# Optional accelerators
+# Optional accelerators (tiktoken loaded lazily to avoid ~350ms import cost)
 _TOKENIZER: Any = None
-try:
-    import tiktoken
-    _TOKENIZER = tiktoken.get_encoding("cl100k_base")
-except Exception:
-    pass
+_TOKENIZER_TRIED = False
+
+
+def _get_tokenizer() -> Any:
+    global _TOKENIZER, _TOKENIZER_TRIED
+    if not _TOKENIZER_TRIED:
+        _TOKENIZER_TRIED = True
+        try:
+            import tiktoken
+            _TOKENIZER = tiktoken.get_encoding("cl100k_base")
+        except Exception:
+            _TOKENIZER = None
+    return _TOKENIZER
+
 
 _MSGSPEC_AVAILABLE = False
 try:
     import msgspec
     _MSGSPEC_AVAILABLE = True
-except Exception:
-    pass
-
-_JITER_AVAILABLE = False
-try:
-    import jiter
-    _JITER_AVAILABLE = True
 except Exception:
     pass
 
@@ -52,18 +54,11 @@ def digest(text: str) -> str:
 
 
 def fast_json_loads(data: str | bytes) -> Any:
-    """Fastest available JSON deserializer (msgspec > jiter > stdlib json)."""
+    """Fastest available JSON deserializer (msgspec > stdlib json)."""
     if _MSGSPEC_AVAILABLE:
         try:
             raw = data if isinstance(data, (bytes, bytearray)) else data.encode("utf-8")
             return msgspec.json.decode(raw)
-        except Exception:
-            pass
-    if _JITER_AVAILABLE:
-        try:
-            if isinstance(data, str):
-                return jiter.from_json(data.encode("utf-8"))
-            return jiter.from_json(data)
         except Exception:
             pass
     if isinstance(data, bytes):
@@ -76,12 +71,13 @@ def estimate_bpe_tokens(text: str) -> int:
     try:
         if not text or not isinstance(text, str):
             return 0
-        if _TOKENIZER is not None:
+        tok = _get_tokenizer()
+        if tok is not None:
             if len(text) > _SAMPLE_THRESHOLD:
                 sample = text[:_SAMPLE_CHARS]
-                count = len(_TOKENIZER.encode_ordinary(sample))
+                count = len(tok.encode_ordinary(sample))
                 return max(1, int(len(text) * (count / _SAMPLE_CHARS)))
-            return len(_TOKENIZER.encode_ordinary(text))
+            return len(tok.encode_ordinary(text))
         if len(text) > _SAMPLE_THRESHOLD:
             sample = text[:_SAMPLE_CHARS]
             ratio = len(_BPE_PAT.findall(sample)) / _SAMPLE_CHARS

@@ -105,9 +105,25 @@ def _consume_repeat_override(session_id: str, file_path: str) -> bool:
     return False
 
 
+def _plugin_version() -> str:
+    try:
+        meta = json.loads((pathlib.Path(__file__).resolve().parents[1] / "plugin.json").read_text(encoding="utf-8"))
+        return str(meta.get("version") or "0.0.0")
+    except Exception:
+        return "0.0.0"
+
+
 def _mark_gated(session_id: str, file_path: str) -> None:
     try:
-        _repeat_marker(session_id, file_path).write_text(str(time.time()), encoding="utf-8")
+        marker = _repeat_marker(session_id, file_path)
+        marker.write_text(str(time.time()), encoding="utf-8")
+        cutoff = time.time() - 3600.0
+        for p in marker.parent.glob("*.ts"):
+            try:
+                if p.stat().st_mtime < cutoff:
+                    p.unlink(missing_ok=True)
+            except OSError:
+                pass
     except OSError:
         pass
 
@@ -158,7 +174,7 @@ def _log_read_gate(
             "reason": reason,
             "ms": round(ms, 2),
             "ts": int(time.time()),
-            "version": "5.9.13",
+            "version": _plugin_version(),
         }
         with (data_dir / "usage.jsonl").open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")

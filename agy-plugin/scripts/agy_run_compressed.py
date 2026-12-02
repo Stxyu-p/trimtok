@@ -209,6 +209,27 @@ def _command_name(script_text: str, raw_cmd: str = "") -> str:
     return candidates[-1] if candidates else "powershell"
 
 
+def _plugin_version() -> str:
+    try:
+        meta = json.loads((pathlib.Path(__file__).resolve().parents[1] / "plugin.json").read_text(encoding="utf-8"))
+        return str(meta.get("version") or "0.0.0")
+    except Exception:
+        return "0.0.0"
+
+
+def _prune_stale_files(directory: pathlib.Path, pattern: str, max_age_secs: float) -> None:
+    try:
+        cutoff = time.time() - max_age_secs
+        for p in directory.glob(pattern):
+            try:
+                if p.stat().st_mtime < cutoff:
+                    p.unlink(missing_ok=True)
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
 def _delta_file(session_id: str, norm_cmd: str) -> pathlib.Path:
     digest = hashlib.sha1(f"{session_id}|{norm_cmd}".encode("utf-8", "replace")).hexdigest()[:16]
     d = DATA_DIR / "agy_delta"
@@ -259,6 +280,7 @@ def _persist_delta_state(session_id: str, norm_cmd: str, path: pathlib.Path) -> 
         tmp = path.with_suffix(f".{os.getpid()}.tmp")
         tmp.write_text(payload, encoding="utf-8")
         tmp.replace(path)
+        _prune_stale_files(path.parent, "*.json", 86_400.0)
     except Exception:
         pass
 
@@ -280,7 +302,7 @@ def _log_fast(command: str, before: int, ms: float) -> None:
             "reason": "below_min_chars",
             "ms": round(ms, 2),
             "ts": int(time.time()),
-            "version": "5.9.13",
+            "version": _plugin_version(),
         }
         with (DATA_DIR / "usage.jsonl").open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")

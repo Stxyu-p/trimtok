@@ -19,14 +19,9 @@ import time
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from .signals import adaptive_tool_head, has_marker_head, tok_pair as _tok_pair
+from .signals import adaptive_tool_head, digest, has_marker_head, tok_pair as _tok_pair
 
 WEB_TOOLS = frozenset({"web_extract", "web_search", "browser_exec"})
-
-
-def digest(text: str) -> str:
-    """CCR digest for one payload (12 hex chars, matching the retrieve refs)."""
-    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:12]
 
 
 def _stats(result: str, final: str, tb: int, ta: int, kind: str, rh: str, t0: float) -> dict:
