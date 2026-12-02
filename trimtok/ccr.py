@@ -1152,6 +1152,41 @@ def put(content: str, *, dir: Path | None = None, ttl_hours: int = DEFAULT_TTL_H
         return ""
 
 
+def _fallback_dirs(primary: Path) -> list[Path]:
+    """Return existing secondary CCR directories from TRIMTOK_FALLBACK_DIR."""
+    raw = os.environ.get("TRIMTOK_FALLBACK_DIR", "").strip()
+    if not raw:
+        return []
+    out: list[Path] = []
+    try:
+        prim_res = primary.resolve()
+    except OSError:
+        prim_res = primary
+    for part in raw.split(os.pathsep):
+        part = part.strip()
+        if not part:
+            continue
+        p = Path(part).expanduser()
+        if not p.is_dir():
+            continue
+        try:
+            if p.resolve() == prim_res:
+                continue
+        except OSError:
+            pass
+        out.append(p)
+    return out
+
+
+def _get_from_dir(target: str, base: Path, *, ttl_hours: int) -> str | None:
+    if _is_alias_ref(_norm_ref(target)):
+        return _get_store(base).get(target, ttl_hours=ttl_hours)
+    store_res = _get_store(base).get(target, ttl_hours=ttl_hours)
+    if store_res is not None:
+        return store_res
+    return _file_get(target, base, ttl_hours=ttl_hours)
+
+
 def get(ref: str, *, dir: Path | None = None, ttl_hours: int = DEFAULT_TTL_HOURS, **kwargs: Any) -> str | None:
     """Retrieve content by #c... alias or 12-char hex digest."""
     try:
@@ -1159,14 +1194,15 @@ def get(ref: str, *, dir: Path | None = None, ttl_hours: int = DEFAULT_TTL_HOURS
             return None
         target = ref.strip()
         base = Path(dir) if dir else default_dir()
-        if _is_alias_ref(_norm_ref(target)):
-            return _get_store(base).get(target, ttl_hours=ttl_hours)
-
-        # For hex digests: check SQLite store first, only fall back to _file_get if not in SQLite
-        store_res = _get_store(base).get(target, ttl_hours=ttl_hours)
-        if store_res is not None:
-            return store_res
-        return _file_get(target, base, ttl_hours=ttl_hours)
+        res = _get_from_dir(target, base, ttl_hours=ttl_hours)
+        if res is not None:
+            return res
+        if dir is None:
+            for fb in _fallback_dirs(base):
+                res = _get_from_dir(target, fb, ttl_hours=ttl_hours)
+                if res is not None:
+                    return res
+        return None
     except Exception:
         return None
 

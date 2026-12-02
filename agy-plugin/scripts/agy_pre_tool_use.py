@@ -24,17 +24,21 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 RUNNER = HERE / "agy_run_compressed.py"
 
-# Commands whose output is worth compressing (build/test/git/list/search noise).
+# Commands whose output is worth compressing (build/test/search/diff/runtime noise).
+# Fast, typically short commands (dir/ls/gci/Get-ChildItem/git status) are excluded
+# to avoid paying nested-PowerShell startup overhead on passthrough_small calls.
 WRAP_RE = re.compile(
-    r"(?ix)\b("
+    r"(?ix)("
+    r"\b("
     r"pytest|unittest|tox|nox|npm|npx|pnpm|yarn|cargo|go|tsc|eslint|ruff|mypy|flake8|"
     r"black|isort|dotnet|msbuild|make|cmake|docker|kubectl|pip|uv|poetry|conda|"
-    r"git|rg|grep|findstr|get-childitem|gci|get-content|select-string|tree|dir|ls|"
-    r"get-process|get-service|netstat|wmic|get-winevent|get-eventlog|node|python|py"
+    r"rg|grep|node|python|py"
     r")\b"
+    r"|\bgit\s+(diff|log|show|blame|grep|rev-list|ls-files|reflog|shortlog)\b"
+    r")"
 )
 
-# Never wrap: interactive, paging, streaming, or already-wrapped commands.
+# Never wrap: interactive, paging, streaming, trivial version checks, or already-wrapped.
 SKIP_RE = re.compile(
     r"(?ix)("
     r"trimtok|"
@@ -42,7 +46,8 @@ SKIP_RE = re.compile(
     r"start-process|read-host|\bpause\b|docker\s+run|\bssh\b|\bscp\b|start-job|"
     r"\bnpm\s+(run\s+)?(start|dev)\b|npm\s+init\b|npm\s+login\b|"
     r"git\s+commit(?![^\n]*-m)|git\s+rebase\s+-i|git\s+add\s+-p|git\s+push\s+--force-with-lease\s*$|"
-    r"python[^\n]*\s-i\b|\bpython\b\s*$|\bpy\b\s*$|"
+    r"python[^\n]*\s-i\b|(?:^|[;&|]\s*)(?:python|py)\s*$|"
+    r"\b(python|py|node|npm|pnpm|git|cargo|go|dotnet)\s+(--version|-v|-V)\s*$|"
     r"while\s*\(|for\s*\(\s*;\s*;\s*\)"
     r")"
 )
@@ -62,8 +67,15 @@ def _script_dir() -> pathlib.Path:
     return d
 
 
-def _write_script(command: str) -> pathlib.Path:
+def _write_script(
+    command: str, *, session_id: str = "", transcript_path: str = ""
+) -> pathlib.Path:
+    meta = json.dumps(
+        {"sid": session_id, "transcript": transcript_path, "raw_cmd": command},
+        ensure_ascii=False,
+    )
     body = (
+        f"# __tt_meta__ {meta}\n"
         "$ErrorActionPreference = 'Continue'\n"
         f"{command}\n"
         "$__tt_code = 0\n"
@@ -113,7 +125,11 @@ def main() -> int:
         ):
             _emit(allow)
             return 0
-        script = _write_script(command)
+        session_id = _strip(data.get("conversationId"))
+        transcript_path = _strip(data.get("transcriptPath"))
+        script = _write_script(
+            command, session_id=session_id, transcript_path=transcript_path
+        )
         # Single-quoted PowerShell call operator: survives agy wrapping this
         # string into `powershell -Command "..."` without quote escaping.
         rewritten = f"& '{sys.executable}' '{RUNNER}' '{script}' '{cwd}'"

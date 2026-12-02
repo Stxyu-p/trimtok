@@ -10,6 +10,16 @@
             "timeout": 15
           }
         ]
+      },
+      {
+        "matcher": "read_file|view_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "C:/Users/gugmn/AppData/Local/Programs/Python/Python314/python.exe scripts/agy_pre_read_gate.py",
+            "timeout": 10
+          }
+        ]
       }
     ]
   }
