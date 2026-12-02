@@ -138,37 +138,74 @@ def _try_native_argv(raw_cmd: str) -> list[str] | None:
     return cleaned
 
 
-def _command_name(script_text: str) -> str:
+def _split_top_level_segments(command: str) -> list[str]:
+    """Split a command on `;` or `&&` only outside single/double quotes."""
+    out: list[str] = []
+    buf: list[str] = []
+    quote = ""
+    i = 0
+    n = len(command)
+    while i < n:
+        ch = command[i]
+        if quote:
+            buf.append(ch)
+            if ch == quote and (i == 0 or command[i - 1] != "`"):
+                quote = ""
+            i += 1
+            continue
+        if ch in "\"'":
+            quote = ch
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == ";" or ch == "\n":
+            out.append("".join(buf))
+            buf = []
+            i += 1
+            continue
+        if ch == "&" and i + 1 < n and command[i + 1] == "&":
+            out.append("".join(buf))
+            buf = []
+            i += 2
+            continue
+        buf.append(ch)
+        i += 1
+    if buf:
+        out.append("".join(buf))
+    return out
+
+
+def _command_name(script_text: str, raw_cmd: str = "") -> str:
     """Extract the real target command, skipping PowerShell setup/cd preludes."""
+    source = raw_cmd.strip() or script_text
     candidates: list[str] = []
-    for raw_line in script_text.splitlines():
-        for segment in re.split(r"\s*(?:;|&&)\s*", raw_line):
-            seg = segment.strip()
-            if (
-                not seg
-                or seg.startswith("#")
-                or seg.startswith("$ErrorActionPreference")
-                or seg.startswith("$__tt_code")
-                or seg.startswith("if ($LASTEXITCODE")
-                or seg.startswith("elseif (-not $?)")
-                or seg.startswith("exit $__tt_code")
-            ):
-                continue
-            # Skip variable assignments / env setups like `$env:FOO = 'bar'`
-            if re.match(r"^\$[A-Za-z0-9_:]+\s*=", seg):
-                continue
-            # Strip leading PowerShell call operator `& `
-            if seg.startswith("& "):
-                seg = seg[2:].strip()
-            if not seg:
-                continue
-            token = seg.split()[0].strip("\"'")
-            stem = pathlib.Path(token).stem
-            if not stem or not any(ch.isalpha() for ch in stem):
-                continue
-            candidates.append(stem)
-            if stem.lower() not in _PRELUDE_CMDS:
-                return stem
+    for segment in _split_top_level_segments(source):
+        seg = segment.strip()
+        if (
+            not seg
+            or seg.startswith("#")
+            or seg.startswith("$ErrorActionPreference")
+            or seg.startswith("$__tt_code")
+            or seg.startswith("if ($LASTEXITCODE")
+            or seg.startswith("elseif (-not $?)")
+            or seg.startswith("exit $__tt_code")
+        ):
+            continue
+        # Skip variable assignments / env setups like `$env:FOO = 'bar'`
+        if re.match(r"^\$[A-Za-z0-9_:]+\s*=", seg):
+            continue
+        # Strip leading PowerShell call operator `& `
+        if seg.startswith("& "):
+            seg = seg[2:].strip()
+        if not seg:
+            continue
+        token = seg.split()[0].strip("\"'")
+        stem = pathlib.Path(token).stem
+        if not stem or not any(ch.isalpha() for ch in stem):
+            continue
+        candidates.append(stem)
+        if stem.lower() not in _PRELUDE_CMDS:
+            return stem
     return candidates[-1] if candidates else "powershell"
 
 
@@ -223,6 +260,31 @@ def _persist_delta_state(session_id: str, norm_cmd: str, path: pathlib.Path) -> 
         tmp.write_text(payload, encoding="utf-8")
         tmp.replace(path)
     except Exception:
+        pass
+
+
+def _log_fast(command: str, before: int, ms: float) -> None:
+    """Zero-import telemetry write for passthrough_small (avoids ~550ms trimtok import)."""
+    try:
+        row = {
+            "hook": "terminal",
+            "surface": "agy-hook",
+            "cmd": command,
+            "kind": None,
+            "shape": "mixed",
+            "gate": "passthrough_small",
+            "before": before,
+            "after": before,
+            "saved": 0,
+            "hash": "",
+            "reason": "below_min_chars",
+            "ms": round(ms, 2),
+            "ts": int(time.time()),
+            "version": "5.9.13",
+        }
+        with (DATA_DIR / "usage.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except OSError:
         pass
 
 
@@ -303,10 +365,18 @@ def main() -> int:
             return 1
 
         combined = (proc.stdout or "") + (proc.stderr or "")
-        command = _command_name(text)
+        command = _command_name(text, raw_cmd=raw_cmd)
         delta_cmd = raw_cmd or command
         compressed, stats = combined, {}
         compress_started = time.perf_counter()
+        if len(combined) < MIN_CHARS:
+            compress_ms = (time.perf_counter() - compress_started) * 1000.0
+            if compressed and not compressed.endswith("\n"):
+                compressed += "\n"
+            sys.stdout.write(compressed)
+            sys.stdout.flush()
+            _log_fast(command, len(combined), compress_ms)
+            return int(proc.returncode or 0)
         try:
             from trimtok import ccr, compress_terminal
 

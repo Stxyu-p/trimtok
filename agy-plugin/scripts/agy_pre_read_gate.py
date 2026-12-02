@@ -86,24 +86,33 @@ def _state_dir() -> pathlib.Path:
         return fb
 
 
-def _check_and_mark_repeat(session_id: str, file_path: str) -> bool:
-    """Return True if this (session, path) was gated within REPEAT_OVERRIDE_SECS."""
+def _repeat_marker(session_id: str, file_path: str) -> pathlib.Path:
     key = hashlib.sha1(f"{session_id}|{os.path.normcase(file_path)}".encode("utf-8", "replace")).hexdigest()[:16]
-    marker = _state_dir() / f"{key}.ts"
-    now = time.time()
+    return _state_dir() / f"{key}.ts"
+
+
+def _consume_repeat_override(session_id: str, file_path: str) -> bool:
+    """Return True and clear marker if this (session, path) was gated within REPEAT_OVERRIDE_SECS."""
+    marker = _repeat_marker(session_id, file_path)
     try:
         if marker.is_file():
             prev = float(marker.read_text(encoding="utf-8").strip() or "0")
-            if now - prev <= REPEAT_OVERRIDE_SECS:
+            if time.time() - prev <= REPEAT_OVERRIDE_SECS:
                 marker.unlink(missing_ok=True)
                 return True
-        marker.write_text(str(now), encoding="utf-8")
     except OSError:
         return False
     return False
 
 
-def _configure_ccr_dir() -> None:
+def _mark_gated(session_id: str, file_path: str) -> None:
+    try:
+        _repeat_marker(session_id, file_path).write_text(str(time.time()), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _configure_ccr_dir() -> pathlib.Path:
     preferred = pathlib.Path(os.environ.get("TRIMTOK_DATA_DIR") or AGY_TRIMTOK_DIR)
     try:
         preferred.mkdir(parents=True, exist_ok=True)
@@ -111,7 +120,7 @@ def _configure_ccr_dir() -> None:
         probe.write_bytes(b"")
         probe.unlink(missing_ok=True)
         os.environ["TRIMTOK_DATA_DIR"] = str(preferred)
-        return
+        return preferred
     except OSError:
         pass
     fb = pathlib.Path(tempfile.gettempdir()) / "trimtok_ccr"
@@ -120,6 +129,41 @@ def _configure_ccr_dir() -> None:
     except OSError:
         pass
     os.environ["TRIMTOK_DATA_DIR"] = str(fb)
+    return fb
+
+
+def _log_read_gate(
+    *,
+    path: pathlib.Path,
+    gate: str,
+    before: int,
+    after: int,
+    ms: float,
+    reason: str | None = None,
+) -> None:
+    """Zero-import JSONL telemetry for read_file auto-skeleton gate & override rate."""
+    try:
+        data_dir = _configure_ccr_dir()
+        row = {
+            "hook": "read_file",
+            "surface": "agy-hook",
+            "cmd": path.suffix.lower().lstrip(".") or "code",
+            "kind": "file_skeleton" if gate == "ok" else None,
+            "shape": "code",
+            "gate": gate,
+            "before": before,
+            "after": after,
+            "saved": max(0, before - after),
+            "hash": "",
+            "reason": reason,
+            "ms": round(ms, 2),
+            "ts": int(time.time()),
+            "version": "5.9.13",
+        }
+        with (data_dir / "usage.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
 
 
 def _python_outline(text: str) -> list[str]:
@@ -251,8 +295,17 @@ def main() -> int:
             _emit(allow)
             return 0
 
+        started = time.perf_counter()
         session_id = str(data.get("conversationId") or "")
-        if _check_and_mark_repeat(session_id, str(path)):
+        if _consume_repeat_override(session_id, str(path)):
+            _log_read_gate(
+                path=path,
+                gate="override_repeat",
+                before=size,
+                after=size,
+                ms=(time.perf_counter() - started) * 1000.0,
+                reason="repeat_within_60s",
+            )
             _emit(allow)
             return 0
 
@@ -267,6 +320,14 @@ def main() -> int:
             _emit(allow)
             return 0
 
+        _mark_gated(session_id, str(path))
+        _log_read_gate(
+            path=path,
+            gate="ok",
+            before=len(text),
+            after=len(reason),
+            ms=(time.perf_counter() - started) * 1000.0,
+        )
         _emit({"decision": "deny", "reason": reason})
         return 0
     except Exception:
