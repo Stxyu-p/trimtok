@@ -75,7 +75,7 @@ Numbers from different populations are never mixed:
 | **Fix-locate benchmark** (`eval/fix_accuracy.py`) | Bug still locatable after folding | **8 / 8 (100%)** at **52.7% token reduction** (`57,535 → 27,213 tok`) |
 | **Decision equivalence** (`eval/decision_eval.py`) | Critical action tokens retained | **9 / 9 (100%)** across 3 scenarios (**70.3%** mean reduction: `91.2%` / `98.2%` / `21.5%`) |
 | **Adversarial torture suite** (`eval/eval_sadist_suite.py`) | 12 hostile attack vectors | **12 / 12 (100%)** (NUL/surrogates, fake sentinels, 500 KB single-line, 100-col TOON, deep AST, 15-thread WAL concurrency, 40 ms deadline, byte-exact roundtrips) |
-| **Regression suite** (`pytest` / `unittest`) | Automated unit & contract tests | **379 pytest** / **261 unittest** passing (**0 failures**) |
+| **Regression suite** (`pytest` / `unittest`) | Automated unit & contract tests | **379 pytest** / **262 unittest** passing (**0 failures**) |
 
 > Instruction playbooks (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) deliberately pass through verbatim at 0% (`gate=passthrough_policy`) so agents never mistake compressed stubs for authoritative instructions. Inspect your own live savings anytime with `trimtok gain`.
 
@@ -225,7 +225,7 @@ context:
 When `context.engine: "trimtok"` is enabled, trimtok runs a **3-Layer Hybrid Compaction + Factual Spine** engine with zero LLM calls:
 - **Tier 0 (`prune_tool_results_only`):** Proactively stashes old tool results into CCR with Ghost-Skill reload markers for pruned `skill_view` payloads.
 - **Tier 1 (`compress` fast pass):** Applies a per-tool stash policy derived from measured re-call rates — never stashing high-recall tools (`web_search`, `web_extract`, `memory_*`, `skills_list`, `vision_analyze`) and enforcing higher size multiples for `read_file`, `search_files`, and `skill_view`.
-- **Tier 2 (`compress` deep pass) & Tier 3 (Anti-Thrash):** Drops stale assistant reasoning (keeps last 2 assistant turns), tags unresolvable tail refs as `#cXXX(expired)`, runs session-scoped CCR FTS5 auto-recall, builds an offline deterministic checkpoint carrying a **factual spine** (most-recent user requests, file paths from both tool arguments and content, `## Key Values`, and error lines), and guards against compaction loops.
+- **Tier 2 (`compress` deep pass) & Tier 3 (Anti-Thrash):** Drops stale assistant reasoning (keeps last 2 assistant turns), tags unresolvable tail refs as `#cXXX(expired)`, runs prompt-cache-safe **Auto Page-In** (`select_context` hydrates ±2-line numbered CCR excerpts on matching user queries), builds an offline deterministic checkpoint carrying a **recency + frequency ranked factual spine** (latest user requests, active file paths, `## Key Symbols`, `## Key Values`, and error lines), and guards against compaction loops.
 
 **In-chat slash commands:** `/trimtok status` · `/trimtok stats` · `/trimtok doctor` · `/trimtok usage` · `/trimtok gain` · `/trimtok discover` · `/trimtok recall <#ref> [section]` · `/trimtok purge`
 

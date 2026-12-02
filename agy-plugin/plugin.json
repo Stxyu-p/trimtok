@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "trimtok",
   "displayName": "Trimtok",
-  "version": "5.9.13",
+  "version": "5.10.0",
   "description": "Deterministic, lossless-retrievable context compression: noisy terminal output is compressed in-flight and the raw original stays in CCR for on-demand retrieval.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

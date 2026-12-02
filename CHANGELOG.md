@@ -2,7 +2,17 @@
 
 All notable changes to trimtok are documented here.
 
-## [Unreleased]
+## [5.10.0] - 2026-12-02
+
+### Added
+- **Auto Page-In (`select_context` CCR hydration):** Upgraded session-scoped FTS5 auto-recall from 80-char hints to prompt-cache-safe **±2-line numbered CCR excerpts** (capped at 380 chars/hit, 800 chars total, max 2 hits) appended only to the trailing user turn while skipping synthetic compaction handoff messages. Measured on real Hermes transcripts: triggers on 27.3% of late queries at avg 5.93 ms and ~420 chars (~105 tokens).
+- **Checkpoint anchor salience ranking (`_build_deterministic_checkpoint`):** Replaced first-N truncation with recency + frequency scoring across user, assistant, and tool messages for file paths (including Windows forward-slash paths and `.db`/`.jsonl`/`.log`/`.txt` extensions), `## Key Values`, and a new `## Key Symbols` section. Measured via `eval/engine_bench.py`: checkpoint retention **9.8% -> 13.9%** (`path` 5.7% -> 12.8%, `qty` 9.0% -> 28.0%, `lost` 0.4% -> 0.1%) at ≤ 0.1pp compression cost.
+- **Antigravity (`agy-plugin`) PreToolUse enhancements:** Added `read_file` Auto-Skeleton Gate (`agy_pre_read_gate.py`) with 60s repeat-to-override and JSONL telemetry (`gate=ok` / `override_repeat`), persistent cross-turn command delta (`agy_delta/`), native CLI fast-path, sandbox CCR fallback (`%TEMP%/trimtok_ccr`), dynamic version reading from `plugin.json`, and automatic pruning of stale `agy_delta/*.json` (>24h) and `read_gate/*.ts` (>1h) state files.
+
+### Performance & Cleanup
+- **Lazy `tiktoken` initialization (`trimtok/signals.py`):** Deferred `cl100k_base` loading until `estimate_bpe_tokens()` is actually called, cutting cold `import trimtok` time by **31.3%** (`564.4 ms -> 387.6 ms`) and `agy_pre_read_gate.py` latency by **~538 ms**.
+- **Zero-import `passthrough_small` fast-path (`agy_run_compressed.py`):** Short outputs (`< 2048` chars) skip importing `trimtok` entirely (**514–861 ms -> 0.0 ms** compression overhead) and fixed quote-aware command name parsing.
+- **Lean & kind consolidation:** Pruned dead/lossy kinds, unified TOON & `cmd_filter`, removed dead `jiter` fallback and duplicate `fast` optional dependency in `pyproject.toml`, deduplicated `lanes.digest()`, and removed 9 stale `eval/*.json` benchmark snapshots.
 
 ### Fixed (context engine — the checkpoint now carries the facts)
 - **Measured before/after compaction, first time.** `eval/engine_bench.py` takes anchors a
