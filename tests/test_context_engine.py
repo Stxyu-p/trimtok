@@ -396,9 +396,12 @@ class TestContextEngineUpgradedLayers(unittest.TestCase):
         self.assertEqual(selected[:-1], req[:-1])
         # Original req[-1] was not mutated
         self.assertNotIn("[tt:recall", req[-1]["content"])
-        # Session ref is recalled, cross-session ref is NOT leaked
+        # Session ref is recalled with auto-hydrated line excerpt, cross-session ref is NOT leaked
         self.assertIn("[tt:recall", selected[-1]["content"])
         self.assertIn(session_ref, selected[-1]["content"])
+        self.assertIn("L1: def reconcile_wallet_ledger():", selected[-1]["content"])
+        self.assertIn("ledger_sync_v4", selected[-1]["content"])
+        self.assertLessEqual(len(selected[-1]["content"]) - len(req[-1]["content"]), 1050)
         self.assertNotIn(other_ref, selected[-1]["content"])
 
         # Idempotent on retry -> returns None

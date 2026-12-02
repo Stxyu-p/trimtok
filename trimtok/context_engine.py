@@ -70,8 +70,10 @@ _IDENT_RE = re.compile(r"\b(?:[a-z]+_[a-z0-9_]{2,}|[A-Z][a-z]+[A-Z][A-Za-z0-9]*|
 _HTML_TAG_RE = re.compile(r"</?b>")
 _CHECKPOINT_FOOTER_RE = re.compile(r"\n*\[tt:checkpoint [^\]]+\]\s*$")
 _RECALL_MARKER = "[tt:recall"
-_MAX_RECALL_HITS = 3
+_MAX_RECALL_HITS = 2
 _MAX_RECALL_TERMS = 4
+_MAX_PAGE_IN_CHARS = 380
+_MAX_PAGE_IN_TOTAL_CHARS = 800
 _MAX_REF_CHECKS = 400  # distinct refs checked per compaction (SQLite lookup each)
 # A stashed result the model still needs costs a full re-call. Measured on 28 real
 # sessions: web_search and skill_view stubs were re-called 100% of the time,
@@ -223,6 +225,45 @@ def _put_ccr(
         return ccr.put(text, max_entries=max_entries, max_bytes=max_bytes, ttl_hours=ttl_hours) or ""
     except Exception:
         return ""
+
+
+def _get_ccr(ref: str, *, ttl_hours: int = _DEFAULT_TTL_HOURS) -> Optional[str]:
+    """Fetch archived CCR text fail-open; return None on any error."""
+    try:
+        from trimtok import ccr
+        return ccr.get(ref, ttl_hours=ttl_hours)
+    except Exception:
+        return None
+
+
+def _extract_page_in_excerpt(body: str, terms: list[str], *, max_chars: int = _MAX_PAGE_IN_CHARS) -> str:
+    """Return a tight ±2-line excerpt around the first matching term in `body`."""
+    if not body or not terms:
+        return ""
+    lines = body.splitlines()
+    low_terms = [t.lower() for t in terms if t]
+    hit_idx = -1
+    for idx, ln in enumerate(lines):
+        low = ln.lower()
+        if any(t in low for t in low_terms):
+            hit_idx = idx
+            break
+    if hit_idx < 0:
+        return ""
+    lo = max(0, hit_idx - 2)
+    hi = min(len(lines), hit_idx + 3)
+    out: list[str] = []
+    used = 0
+    for i in range(lo, hi):
+        raw = lines[i].rstrip()
+        if not raw.strip():
+            continue
+        piece = f"  L{i + 1}: {raw[:140]}"
+        if used + len(piece) + 1 > max_chars:
+            break
+        out.append(piece)
+        used += len(piece) + 1
+    return "\n".join(out)
 
 
 def _search_ccr(query: str, limit: int = 5, *, ttl_hours: int = _DEFAULT_TTL_HOURS) -> list[dict[str, Any]]:
@@ -555,7 +596,12 @@ class TrimtokContextEngine(ContextEngine):
         if not isinstance(last_msg, dict) or last_msg.get("role") != "user":
             return None
         user_text = last_msg.get("content")
-        if not isinstance(user_text, str) or len(user_text.strip()) < 8 or _RECALL_MARKER in user_text:
+        if (
+            not isinstance(user_text, str)
+            or len(user_text.strip()) < 8
+            or _RECALL_MARKER in user_text
+            or user_text.lstrip().startswith(_HANDOFF_PREFIX)
+        ):
             return None
 
         session_refs = self._collect_session_refs(request_messages)
@@ -591,10 +637,24 @@ class TrimtokContextEngine(ContextEngine):
 
         ranked = sorted(scores.items(), key=lambda kv: (-kv[1][0], kv[1][1]))[:_MAX_RECALL_HITS]
         lines = [
-            f"{_RECALL_MARKER} matching stashed context in this session — call trimtok_retrieve if needed:"
+            f"{_RECALL_MARKER} auto-hydrated excerpts from compacted session context (full text via trimtok_retrieve):"
         ]
+        budget_left = _MAX_PAGE_IN_TOTAL_CHARS
         for alias, (_hits, _rank, snip) in ranked:
-            lines.append(f"- {alias}: {snip}" if snip else f"- {alias}")
+            excerpt = ""
+            if budget_left >= 80:
+                body = _get_ccr(alias, ttl_hours=self.ccr_ttl_hours)
+                if body:
+                    excerpt = _extract_page_in_excerpt(
+                        body, terms, max_chars=min(_MAX_PAGE_IN_CHARS, budget_left)
+                    )
+            if excerpt:
+                lines.append(f"- {alias}:\n{excerpt}")
+                budget_left -= len(excerpt)
+            elif snip:
+                lines.append(f"- {alias}: {snip}")
+            else:
+                lines.append(f"- {alias}")
         lines[-1] += "]"
 
         out = list(request_messages)
