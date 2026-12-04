@@ -1402,7 +1402,7 @@ def _pre_llm_call(session_id: str = "", conversation_history: Any = None, **_: A
         root = _project_root()
         if root is None:
             return None
-        cmap = build_codebase_map(root=root, budget_chars=1500)
+        cmap = build_codebase_map(root=root, budget_chars=1500, max_ms=250)
         if cmap:
             if sid:
                 with _PRE_LLM_LOCK:

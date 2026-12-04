@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 from typing import Dict, Set
 
@@ -85,7 +86,10 @@ def _is_source_candidate(rel_file: str) -> bool:
     return True
 
 
-def _list_files(root: Path, max_files: int) -> list[str]:
+_MIN_LIST_FILES = 50
+
+
+def _list_files(root: Path, max_files: int, deadline: float | None = None) -> list[str]:
     """List source files in root using git ls-files if available, fallback to os.walk."""
     try:
         proc = subprocess.run(
@@ -115,6 +119,8 @@ def _list_files(root: Path, max_files: int) -> list[str]:
     out = []
     root_str = str(root)
     for dirpath, dirnames, filenames in os.walk(root_str):
+        if deadline is not None and len(out) >= _MIN_LIST_FILES and time.perf_counter() > deadline:
+            break
         # Prune skipped/hidden directories BEFORE descending so node_modules/.git are never opened
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")]
         rel_dir = os.path.relpath(dirpath, root_str).replace("\\", "/")
@@ -196,18 +202,27 @@ def _extract_import_stems(text: str, ext: str) -> set[str]:
     return stems
 
 
+_MIN_SCAN_FILES = 25
+
+
 def build_codebase_map(
     root: str | Path | None = None,
     budget_chars: int = 2000,
     max_files: int = 4000,
     focus_file: str | None = None,
+    max_ms: int = 0,
 ) -> str:
-    """Build a compact, single-line-per-file summary of code symbols."""
+    """Build a compact, single-line-per-file summary of code symbols.
+
+    ``max_ms`` caps wall-clock time and returns the partial map when it trips;
+    0 means no cap (the CLI default).
+    """
     target_root = (Path(root) if root else Path.cwd()).resolve()
     if not target_root.is_dir():
         return ""
 
-    valid_files = _list_files(target_root, max_files)
+    deadline = (time.perf_counter() + max_ms / 1000.0) if max_ms > 0 else None
+    valid_files = _list_files(target_root, max_files, deadline)
 
     focus_clean = ""
     focus_dir = ""
@@ -258,6 +273,10 @@ def build_codebase_map(
     scan_cap = max(budget_chars * 3, 6000)
     unscanned = 0
     for idx, (rel_key, f) in enumerate(ranked_files):
+        # Always scan a minimum so a tripped deadline still yields a usable map.
+        if deadline is not None and idx >= _MIN_SCAN_FILES and time.perf_counter() > deadline:
+            unscanned = len(ranked_files) - idx
+            break
         if est_chars >= scan_cap and rel_key[0] >= 2:
             unscanned = len(ranked_files) - idx
             break

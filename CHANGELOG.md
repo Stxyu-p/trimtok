@@ -2,6 +2,11 @@
 
 All notable changes to trimtok are documented here.
 
+## [5.11.1] - 2026-12-04
+
+### Performance
+- **Codebase map respects a wall-clock cap (`codemap.build_codebase_map(max_ms=)`).** The plugin's `pre_llm_call` map now runs with `max_ms=250` and returns a partial map when it trips, instead of scanning until the output budget filled. Measured on this machine: `~/Workspace` **888 ms -> 251 ms** and a 4,000-file tree **8,072 ms -> 327 ms**, with the same 1,483-char map in both cases — scanning 4,000 files to fill 1,500 chars was waste by construction. A tripped deadline still lists 50 files and scans 25, so the map is never empty. `max_ms=0` (the CLI default) keeps the previous uncapped behaviour.
+
 ## [5.11.0] - 2026-12-04
 
 ### Added
