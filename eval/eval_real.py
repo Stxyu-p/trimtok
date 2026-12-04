@@ -55,9 +55,13 @@ def json_eq(a: str, b: str) -> bool | None:
         return None
 
 
+GUARD_MS = 200.0
+
+
 def run_one(item: dict) -> dict:
     content = item["content"]
-    deadline = Deadline(200.0)  # fresh per call: a shared one expires after the first 200ms
+    # fresh per call: a shared one expires after the first 200ms; 0 = no deadline
+    deadline = Deadline(GUARD_MS) if GUARD_MS > 0 else None
     t0 = time.perf_counter()
     if item["kind"] == "terminal":
         out, stats = compress_terminal(item["args"].get("cmd") or item["id"], content,
@@ -119,10 +123,13 @@ def run_one(item: dict) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--guard-ms", type=float, default=200.0, help="0 = no deadline (pure compression ratio)")
     ap.add_argument("--label", default="run")
     ap.add_argument("--json", default="")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
+    global GUARD_MS
+    GUARD_MS = float(a.guard_ms)
 
     corpus = sorted((Path(__file__).parent / "corpus").glob("*.json"))
     if not corpus:
