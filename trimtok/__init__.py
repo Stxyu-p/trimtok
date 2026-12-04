@@ -1469,3 +1469,20 @@ def register(ctx: Any) -> None:
         ctx.register_context_engine(engine)
 
 
+
+
+def _log_retrieve_chars(fn: Any) -> Any:
+    """Record how much text a retrieve put back into context, for `trimtok cost`."""
+    def wrapper(args: dict, **kw: Any) -> Any:
+        out = fn(args, **kw)
+        try:
+            _usage({"hook": "retrieve_out", "chars": len(out) if isinstance(out, str) else 0})
+        except Exception:
+            pass
+        return out
+
+    wrapper.__name__ = getattr(fn, "__name__", "wrapper")
+    return wrapper
+
+
+_handle_retrieve = _log_retrieve_chars(_handle_retrieve)

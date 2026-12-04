@@ -2,6 +2,12 @@
 
 All notable changes to trimtok are documented here.
 
+## [5.12.0] - 2026-12-04
+
+### Added
+- **`trimtok cost` — net savings after trimtok's own charges.** IN NET (tokens): `saved/4 − (schema+map chars × active sessions)/4 − retrieved/4`. NOT IN NET: CPU seconds and CCR storage, reported as separate lines because they are not tokens. Without a `state.db` the overhead is labelled *not counted* rather than invented. On this install: **+325,249 tok net**, **9,856 per active session** (383,329 saved − 58,080 overhead across 33 sessions), CPU 16.1 s, storage 24.9 MB — trimtok survives its own audit.
+- **Retrieval cost is now measurable.** The `trimtok_retrieve` handler logs `hook=retrieve_out` with the returned char count, so a model pulling an original back shows up in the net instead of being invisible (previously 5 calls in 3,558 events were uncosted).
+
 ## [5.11.1] - 2026-12-04
 
 ### Performance

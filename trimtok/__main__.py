@@ -18,6 +18,7 @@ from typing import Any
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -221,6 +222,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p_search.add_argument("query", help="Keyword or phrase to search across all stored payloads")
     p_search.add_argument("--limit", type=int, default=5, help="Maximum matching payloads to return (default: 5)")
 
+    p_cost = sub.add_parser("cost", help="Net savings after trimtok's own charges")
+    p_cost.add_argument("--db", default=None, help="Hermes state.db for the active-session count")
+    p_cost.add_argument("--cpt", type=float, default=4.0, help="Chars per token (default: 4)")
+    p_cost.add_argument("--days", type=int, default=0, help="Window in days (0 = everything)")
+    p_cost.add_argument("--json", action="store_true")
+
     p_comp = sub.add_parser("compress", help="Compress terminal or tool text from a file or stdin")
     p_comp.add_argument("input", nargs="?", default="-", help="File path or '-' for stdin")
     p_comp.add_argument("--command", default="", help="Shell command name (for terminal mode)")
@@ -292,6 +299,22 @@ def _dispatch(ns: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
             for f in res["findings"][:30]:
                 print(f"  {f['file']}:{f['line']} [{f['kind']}] {f['marker']}")
         return 0 if res["clean"] else 1
+    if ns.cmd == "cost":
+        try:
+            from . import cost
+        except ImportError:
+            import cost  # type: ignore
+        db = getattr(ns, "db", None) or str(
+            Path(os.environ.get("HERMES_HOME") or Path.home() / "AppData" / "Local" / "hermes") / "state.db"
+        )
+        rep = cost.net_report(
+            Path(ccr.default_dir()) / "usage.jsonl",
+            db_path=db,
+            cpt=float(getattr(ns, "cpt", 4.0) or 4.0),
+            days=int(getattr(ns, "days", 0) or 0),
+        )
+        print(json.dumps(rep, indent=2, ensure_ascii=False) if getattr(ns, "json", False) else cost.render(rep))
+        return 0
     if ns.cmd == "gain":
         days = int(getattr(ns, "days", 0) or 0)
         if days < 0:

@@ -168,6 +168,7 @@ trimtok doctor --json                             # Standalone SQLite integrity,
 trimtok guard-check ~/.agents/skills --json       # Scan files/vaults for persisted [tt:...] stub markers
 trimtok status                                    # Vault size, chunk count, recent savings
 trimtok gain --days 7                             # Savings by shape/tool/cmd + retrieve & exec stats
+trimtok cost --days 7                             # Net tokens after overhead + retrieval charges
 trimtok discover                                  # Surface high-volume, low-savings bottlenecks
 trimtok purge --older-than 168 --max-mb 50        # Age purge (default 7d) + LRU size ceiling
 ```
