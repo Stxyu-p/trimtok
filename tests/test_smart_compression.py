@@ -106,17 +106,17 @@ class TestSmartCompression(unittest.TestCase):
         self.assertLess(len(out2), 200)
 
     def test_search_files_common_prefix_with_mixed_windows_msys_paths(self):
-        files = [f"C:/Users/gugmn/Workspace/trimtok/sub/file_{i}.py" for i in range(12)] + [
-            "/c/Users/gugmn/Workspace/trimtok/sub/alt.py"
+        files = [f"C:/Users/user0/Workspace/trimtok/sub/file_{i}.py" for i in range(12)] + [
+            "/c/Users/user0/Workspace/trimtok/sub/alt.py"
         ]
         payload = json.dumps({"total_count": len(files), "files": files})
         out, st = compress_tool_result("search_files", payload, session_id="test_smart_wave", min_chars=500)
         self.assertEqual(st.get("gate"), "ok")
         self.assertEqual(st.get("kind"), "search_files_prefix")
         parsed = json.loads(out)
-        self.assertEqual(parsed["@prefix"], "C:/Users/gugmn/Workspace/trimtok/sub/")
+        self.assertEqual(parsed["@prefix"], "C:/Users/user0/Workspace/trimtok/sub/")
         self.assertIn("file_0.py", parsed["files"])
-        self.assertIn("/c/Users/gugmn/Workspace/trimtok/sub/alt.py", parsed["files"])
+        self.assertIn("/c/Users/user0/Workspace/trimtok/sub/alt.py", parsed["files"])
 
     def test_session_search_folds_long_messages_and_tool_calls_preserving_metadata(self):
         payload = json.dumps({

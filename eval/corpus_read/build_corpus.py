@@ -64,8 +64,8 @@ Footer: (c) 2026 Search Engine Inc. Privacy Policy | Terms of Service | Cookie P
 """
     save_payload("web-search-results", "web-doc", "markdown", "web_extract", web_doc_1, "https://google.com/search")
 
-    web_doc_2 = Path(r"C:\Users\gugmn\Workspace\README.md").read_text(encoding="utf-8", errors="replace")
-    save_payload("web-github-readme", "web-doc", "markdown", "web_extract", web_doc_2, "C:/Users/gugmn/Workspace/README.md")
+    web_doc_2 = Path.home() / "Workspace" / "README.md".read_text(encoding="utf-8", errors="replace")
+    save_payload("web-github-readme", "web-doc", "markdown", "web_extract", web_doc_2, "C:/Users/user0/Workspace/README.md")
 
     # API Doc Scrape
     web_doc_3 = """# REST API v2 - Authentication & Session Endpoints
@@ -135,25 +135,25 @@ Share on X | LinkedIn | Reddit | Hacker News
     # -------------------------------------------------------------
     # 2. spec-doc (4 payloads)
     # -------------------------------------------------------------
-    spec_doc_1 = prefix_numbered_lines(Path(r"C:\Users\gugmn\AppData\Local\hermes\skills\productivity\google-workspace\SKILL.md").read_text(encoding="utf-8", errors="replace"))
+    spec_doc_1 = prefix_numbered_lines(Path(r"C:\Users\user0\AppData\Local\hermes\skills\productivity\google-workspace\SKILL.md").read_text(encoding="utf-8", errors="replace"))
     save_payload("spec-google-workspace", "spec-doc", "markdown", "read_file", spec_doc_1, "skills/google-workspace/SKILL.md")
 
-    spec_doc_2 = prefix_numbered_lines(Path(r"C:\Users\gugmn\AppData\Local\hermes\skills\research\grounded-citations\SKILL.md").read_text(encoding="utf-8", errors="replace"))
+    spec_doc_2 = prefix_numbered_lines(Path(r"C:\Users\user0\AppData\Local\hermes\skills\research\grounded-citations\SKILL.md").read_text(encoding="utf-8", errors="replace"))
     save_payload("spec-grounded-citations", "spec-doc", "markdown", "read_file", spec_doc_2, "skills/grounded-citations/SKILL.md")
 
-    spec_doc_3 = prefix_numbered_lines(Path(r"C:\Users\gugmn\AppData\Local\hermes\plugins\trimtok\CHANGELOG.md").read_text(encoding="utf-8", errors="replace"))
+    spec_doc_3 = prefix_numbered_lines(Path(r"C:\Users\user0\AppData\Local\hermes\plugins\trimtok\CHANGELOG.md").read_text(encoding="utf-8", errors="replace"))
     save_payload("spec-trimtok-changelog", "spec-doc", "markdown", "read_file", spec_doc_3, "trimtok/CHANGELOG.md")
 
-    spec_doc_4 = prefix_numbered_lines(Path(r"C:\Users\gugmn\Workspace\memcore\README.md").read_text(encoding="utf-8", errors="replace"))
+    spec_doc_4 = prefix_numbered_lines(Path(r"C:\Users\user0\Workspace\memcore\README.md").read_text(encoding="utf-8", errors="replace"))
     save_payload("spec-memcore-architecture", "spec-doc", "markdown", "read_file", spec_doc_4, "memcore/README.md")
 
     # -------------------------------------------------------------
     # 3. code-small (< 12KB) (4 payloads)
     # -------------------------------------------------------------
-    code_small_py = prefix_numbered_lines(Path(r"C:\Users\gugmn\Workspace\memcore\memcore\imports.py").read_text(encoding="utf-8", errors="replace"))
+    code_small_py = prefix_numbered_lines(Path(r"C:\Users\user0\Workspace\memcore\memcore\imports.py").read_text(encoding="utf-8", errors="replace"))
     save_payload("code-small-python-imports", "code-small", "python", "read_file", code_small_py, "memcore/imports.py")
 
-    code_small_js = prefix_numbered_lines(Path(r"C:\Users\gugmn\Workspace\SillyTavern\src\additional-headers.js").read_text(encoding="utf-8", errors="replace"))
+    code_small_js = prefix_numbered_lines(Path(r"C:\Users\user0\Workspace\SillyTavern\src\additional-headers.js").read_text(encoding="utf-8", errors="replace"))
     save_payload("code-small-js-headers", "code-small", "javascript", "read_file", code_small_js, "SillyTavern/src/additional-headers.js")
 
     # Authentic TypeScript utility with license & helpers
@@ -277,13 +277,13 @@ func (r *RouterRegistry) Lookup(method, path string) (RouteEntry, bool) {
     # -------------------------------------------------------------
     # 4. code-large (> 20KB) (4 payloads)
     # -------------------------------------------------------------
-    code_large_py1 = prefix_numbered_lines(Path(r"C:\Users\gugmn\AppData\Local\hermes\plugins\trimtok\trimtok\core.py").read_text(encoding="utf-8", errors="replace"))
+    code_large_py1 = prefix_numbered_lines(Path(r"C:\Users\user0\AppData\Local\hermes\plugins\trimtok\trimtok\core.py").read_text(encoding="utf-8", errors="replace"))
     save_payload("code-large-py-core", "code-large", "python", "read_file", code_large_py1, "trimtok/core.py")
 
-    code_large_py2 = prefix_numbered_lines(Path(r"C:\Users\gugmn\AppData\Local\hermes\plugins\trimtok\trimtok\dedup.py").read_text(encoding="utf-8", errors="replace"))
+    code_large_py2 = prefix_numbered_lines(Path(r"C:\Users\user0\AppData\Local\hermes\plugins\trimtok\trimtok\dedup.py").read_text(encoding="utf-8", errors="replace"))
     save_payload("code-large-py-dedup", "code-large", "python", "read_file", code_large_py2, "trimtok/dedup.py")
 
-    code_large_js = prefix_numbered_lines(Path(r"C:\Users\gugmn\Workspace\SillyTavern\src\byaf.js").read_text(encoding="utf-8", errors="replace"))
+    code_large_js = prefix_numbered_lines(Path(r"C:\Users\user0\Workspace\SillyTavern\src\byaf.js").read_text(encoding="utf-8", errors="replace"))
     save_payload("code-large-js-byaf", "code-large", "javascript", "read_file", code_large_js, "SillyTavern/src/byaf.js")
 
     # Authentic Go large service

@@ -5,18 +5,18 @@ All notable changes to trimtok are documented here.
 ## [5.12.0] - 2026-12-04
 
 ### Added
-- **`trimtok cost` — net savings after trimtok's own charges.** IN NET (tokens): `saved/4 − (schema+map chars × active sessions)/4 − retrieved/4`. NOT IN NET: CPU seconds and CCR storage, reported as separate lines because they are not tokens. Without a `state.db` the overhead is labelled *not counted* rather than invented. On this install: **+325,249 tok net**, **9,856 per active session** (383,329 saved − 58,080 overhead across 33 sessions), CPU 16.1 s, storage 24.9 MB — trimtok survives its own audit.
-- **Retrieval cost is now measurable.** The `trimtok_retrieve` handler logs `hook=retrieve_out` with the returned char count, so a model pulling an original back shows up in the net instead of being invisible (previously 5 calls in 3,558 events were uncosted).
+- **`trimtok cost` — net savings after trimtok's own charges.** IN NET (tokens): `saved/4 − (schema+map chars × active sessions)/4 − retrieved/4`. NOT IN NET: CPU seconds and CCR storage, reported as separate lines because they are not tokens. Without a `state.db` the overhead is labelled *not counted* rather than invented.
+- **Retrieval cost is now measurable.** The `trimtok_retrieve` handler logs `hook=retrieve_out` with the returned char count, so a model pulling an original back shows up in the net instead of being invisible.
 
 ## [5.11.1] - 2026-12-04
 
 ### Performance
-- **Codebase map respects a wall-clock cap (`codemap.build_codebase_map(max_ms=)`).** The plugin's `pre_llm_call` map now runs with `max_ms=250` and returns a partial map when it trips, instead of scanning until the output budget filled. Measured on this machine: `~/Workspace` **888 ms -> 251 ms** and a 4,000-file tree **8,072 ms -> 327 ms**, with the same 1,483-char map in both cases — scanning 4,000 files to fill 1,500 chars was waste by construction. A tripped deadline still lists 50 files and scans 25, so the map is never empty. `max_ms=0` (the CLI default) keeps the previous uncapped behaviour.
+- **Codebase map respects a wall-clock cap (`codemap.build_codebase_map(max_ms=)`).** The plugin's `pre_llm_call` map now runs with `max_ms=250` and returns a partial map when it trips, instead of scanning until the output budget filled. Measured: a large workspace **888 ms -> 251 ms** and a 4,000-file tree **8,072 ms -> 327 ms**, with the same 1,483-char map in both cases — scanning 4,000 files to fill 1,500 chars was waste by construction. A tripped deadline still lists 50 files and scans 25, so the map is never empty. `max_ms=0` (the CLI default) keeps the previous uncapped behaviour.
 
 ## [5.11.0] - 2026-12-04
 
 ### Added
-- **Session-level accounting (`eval/session_accounting.py`):** joins Hermes `state.db` (`session_model_usage` + `messages`) with `usage.jsonl` by session time window, so savings sit next to the bill instead of only next to the payload. Measured on this install: fresh input **50.5%** / cache read **41.2%** / output **8.3%** of quota-equivalent, **1.04 tools/turn**, per-session cache hit P10 **31.2%** / P50 **82.4%** / P90 **95.9%**; trimtok's 1.52M saved chars = **0.038% of the bill** and **1.49% of fresh input on the 22 sessions it actually ran in**.
+- **Session-level accounting (`eval/session_accounting.py`):** joins Hermes `state.db` (`session_model_usage` + `messages`) with `usage.jsonl` by session time window, so savings sit next to the bill instead of only next to the payload — quota-equivalent weighting, per-session cache-hit percentiles, and a `% of bill` line.
 - **`trimtok gain` reports its own cost:** fixed overhead (MCP schemas + map budget), payback break-even, binary invariants (spill risk vs the host cap, surrogate cleans), and a chars→tokens sensitivity band at 3.0 / 3.5 / 4.0.
 - **`host_result_chars` plugin setting:** injects the host's inline cap so HEAD_TAIL folds at the right size instead of a hardcoded 100,000.
 

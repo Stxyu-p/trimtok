@@ -35,7 +35,7 @@ PRESSURE_FULL_BYTES = int(os.environ.get("TRIMTOK_AGY_PRESSURE_BYTES", "600000")
 # (where brain/trimtok_ccr is outside the conversation's writable scope), fall
 # back to a sandbox-writable temp directory so compression stays lossless and
 # telemetry never pollutes command output with PermissionError.
-AGY_TRIMTOK_DIR = r"C:\Users\gugmn\.gemini\antigravity\brain\trimtok_ccr"
+AGY_TRIMTOK_DIR = os.environ.get("TRIMTOK_AGY_DIR") or str(Path.home() / ".gemini" / "antigravity" / "brain" / "trimtok_ccr")
 
 _PRELUDE_CMDS = frozenset(
     {

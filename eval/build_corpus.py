@@ -66,7 +66,7 @@ add("rf-changelog", "read_file", "read_file", numbered(ROOT / "CHANGELOG.md"),
     expect=["verbatim"], origin=str(ROOT / "CHANGELOG.md"),
     args={"path": str(ROOT / "CHANGELOG.md"), "offset": 1, "limit": 2000})
 
-SK = Path("C:/Users/gugmn/AppData/Local/hermes/skills")
+SK = Path.home() / "AppData" / "Local" / "hermes" / "skills"
 for sk in ["software-development/context-compression-maintenance/SKILL.md",
            "software-development/systematic-debugging/SKILL.md",
            "research/grounded-citations/SKILL.md"]:
@@ -84,9 +84,9 @@ if (SRC / "dedup.py").exists():
         args={"path": str(SRC / "dedup.py"), "offset": 900, "limit": 200})
 
 # ---------------------------------------------------------------- json / data band
-for jp, jid in [(Path("C:/Users/gugmn/AppData/Roaming/npm/node_modules/9router/app/package.json"), "9router-pkg"),
+for jp, jid in [(Path.home() / "AppData/Roaming/npm/node_modules/9router/app/package.json", "9router-pkg"),
                 (HOME / ".9router/model-catalog.json", "model-catalog"),
-                (Path("C:/Users/gugmn/AppData/Local/hermes/plugins/trimtok/plugin.yaml"), "plugin-yaml")]:
+                (Path.home() / "AppData/Local/hermes/plugins/trimtok/plugin.yaml", "plugin-yaml")]:
     if jp.exists():
         add(f"tool-{jid}", "tool", "read_file", numbered(jp),
             expect=["verbatim"], origin=str(jp), args={"path": str(jp), "offset": 1, "limit": 2000})
@@ -123,7 +123,7 @@ tc: list[tuple[str, str, list[str], Path | None]] = [
     ("t-adb", "adb devices", ["faults"], None),
     ("t-uname", "uname -a", ["faults"], None),
     ("t-node-eval", "node -e 'let a=[];for(let i=0;i<50;i++)a.push({i,ok:i%7});console.log(JSON.stringify(a))'", ["faults"], None),
-    ("t-npm-ls", "npm ls --depth=0", ["faults"], Path("C:/Users/gugmn/AppData/Roaming/npm/node_modules/9router/app")),
+    ("t-npm-ls", "npm ls --depth=0", ["faults"], Path.home() / "AppData/Roaming/npm/node_modules/9router/app"),
     ("t-ccr-dump", "python -c '\nimport sqlite3,pathlib\np=pathlib.Path.home()/\".trimtok/trimtok_ccr_v2.sqlite3\"\nc=sqlite3.connect(p)\nfor r in c.execute(\"select name from sqlite_master where type=%s\"%chr(39)+\"table\"+chr(39)):print(r)\nfor r in c.execute(\"select key,length(val) from blobs limit 40\"):print(r)\n'", ["faults"], None),
 ]
 for cid, cmd, exp, cwd in tc:
@@ -139,13 +139,13 @@ add("tool-skillslist", "tool", "skills_list",
     expect=["verbatim"], origin=f"notes from {SK}/**/SKILL.md")
 
 # ---------------------------------------------------------------- real logs (fault-dense)
-LOGS = Path("C:/Users/gugmn/AppData/Local/hermes/logs")
+LOGS = Path.home() / "AppData/Local/hermes/logs"
 for name, n in [("errors.log", 1200), ("agent.log", 2000), ("gateway-stdio.log", 1200)]:
     if (LOGS / name).exists():
         add(f"t-log-{name.split('.')[0]}", "terminal", "terminal", sh(f"tail -n {n} '{LOGS / name}' | sed 's/\\r$//'"),
             expect=["faults"], origin=f"$ tail -n {n} {LOGS / name}")
 
-LOG = Path("C:/Users/gugmn/AppData/Local/hermes/logs/gateway.log")
+LOG = Path.home() / "AppData" / "Local" / "hermes" / "logs" / "gateway.log"
 
 OUT.mkdir(parents=True, exist_ok=True)
 for old in OUT.glob("*.json"):

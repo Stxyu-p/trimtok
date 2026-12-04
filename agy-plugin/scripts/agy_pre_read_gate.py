@@ -31,7 +31,7 @@ MIN_LINES = int(os.environ.get("TRIMTOK_AGY_READ_MIN_LINES", "400") or 400)
 MAX_REASON_CHARS = int(os.environ.get("TRIMTOK_AGY_READ_MAX_CHARS", "5500") or 5500)
 REPEAT_OVERRIDE_SECS = 60.0
 
-AGY_TRIMTOK_DIR = r"C:\Users\gugmn\.gemini\antigravity\brain\trimtok_ccr"
+AGY_TRIMTOK_DIR = os.environ.get("TRIMTOK_AGY_DIR") or str(Path.home() / ".gemini" / "antigravity" / "brain" / "trimtok_ccr")
 
 CODE_EXTS = frozenset(
     {

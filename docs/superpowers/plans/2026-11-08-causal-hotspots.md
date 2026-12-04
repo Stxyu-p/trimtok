@@ -20,7 +20,7 @@
 
 ## Review Focus
 
-1. **Absolute vs Relative Path Suffix Mismatch:** Terminal outputs `File "trimtok/core.py", line 540` while `read_file` receives `C:\Users\gugmn\Workspace\trimtok\trimtok\core.py`. Path matcher must handle both directions safely.
+1. **Absolute vs Relative Path Suffix Mismatch:** Terminal outputs `File "trimtok/core.py", line 540` while `read_file` receives `C:\Users\user0\Workspace\trimtok\trimtok\core.py`. Path matcher must handle both directions safely.
 2. **Compiler Error Formats with Column Numbers:** `path/to/file.rs:42:10: error` or `foo.ts(42,5): error` must cleanly extract line 42 without parsing column numbers as lines.
 3. **Multi-Error Truncation / Flooding:** Terminal output emitting 500 lines of tracebacks must be bounded (cap at top 5 distinct files, 10 lines per file) to prevent memory bloat.
 4. **Target Function at File Boundaries:** Failing line at line 1 (module docstring/import) or line N (trailing return/raise) must not cause `IndexError` in AST line indexing.

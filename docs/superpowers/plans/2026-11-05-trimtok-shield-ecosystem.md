@@ -74,7 +74,7 @@ def test_codemap_extracts_symbols_within_budget(tmp_path: Path):
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `uv run --directory C:/Users/gugmn/Workspace/trimtok --with pytest pytest tests/test_codemap.py -v`
+Run: `uv run --directory C:/Users/user0/Workspace/trimtok --with pytest pytest tests/test_codemap.py -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'trimtok.codemap'`
 
 - [ ] **Step 3: Implement `trimtok/codemap.py`**
@@ -93,14 +93,14 @@ Implement `build_codebase_map`:
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `uv run --directory C:/Users/gugmn/Workspace/trimtok --with pytest pytest tests/test_codemap.py -v`
+Run: `uv run --directory C:/Users/user0/Workspace/trimtok --with pytest pytest tests/test_codemap.py -v`
 Expected: PASS
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git -C C:/Users/gugmn/Workspace/trimtok add trimtok/codemap.py tests/test_codemap.py
-git -C C:/Users/gugmn/Workspace/trimtok commit -m "feat(codemap): add ultra-light codebase symbol mapper"
+git -C C:/Users/user0/Workspace/trimtok add trimtok/codemap.py tests/test_codemap.py
+git -C C:/Users/user0/Workspace/trimtok commit -m "feat(codemap): add ultra-light codebase symbol mapper"
 ```
 
 ---
@@ -176,7 +176,7 @@ def test_filter_mcp_initialize_instructions():
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `uv run --directory C:/Users/gugmn/Workspace/trimtok --with pytest pytest tests/test_mcp_proxy.py -v`
+Run: `uv run --directory C:/Users/user0/Workspace/trimtok --with pytest pytest tests/test_mcp_proxy.py -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'trimtok.mcp_proxy'`
 
 - [ ] **Step 3: Implement `trimtok/mcp_proxy.py`**
@@ -197,14 +197,14 @@ Implement:
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `uv run --directory C:/Users/gugmn/Workspace/trimtok --with pytest pytest tests/test_mcp_proxy.py -v`
+Run: `uv run --directory C:/Users/user0/Workspace/trimtok --with pytest pytest tests/test_mcp_proxy.py -v`
 Expected: PASS
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git -C C:/Users/gugmn/Workspace/trimtok add trimtok/mcp_proxy.py tests/test_mcp_proxy.py
-git -C C:/Users/gugmn/Workspace/trimtok commit -m "feat(mcp-proxy): add bounded JSON-RPC stdio proxy"
+git -C C:/Users/user0/Workspace/trimtok add trimtok/mcp_proxy.py tests/test_mcp_proxy.py
+git -C C:/Users/user0/Workspace/trimtok commit -m "feat(mcp-proxy): add bounded JSON-RPC stdio proxy"
 ```
 
 ---
@@ -249,7 +249,7 @@ def test_mcp_server_instructions_present():
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `uv run --directory C:/Users/gugmn/Workspace/trimtok --with pytest pytest tests/test_cli_extensions.py -v`
+Run: `uv run --directory C:/Users/user0/Workspace/trimtok --with pytest pytest tests/test_cli_extensions.py -v`
 Expected: FAIL with unrecognized arguments or missing attributes
 
 - [ ] **Step 3: Update `trimtok/__main__.py` & `trimtok/mcp_server.py`**
@@ -264,17 +264,17 @@ Expected: FAIL with unrecognized arguments or missing attributes
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `uv run --directory C:/Users/gugmn/Workspace/trimtok --with pytest pytest tests/test_cli_extensions.py -v`
+Run: `uv run --directory C:/Users/user0/Workspace/trimtok --with pytest pytest tests/test_cli_extensions.py -v`
 Expected: PASS
 
 - [ ] **Step 5: Run full test suite regression**
 
-Run: `uv run --directory C:/Users/gugmn/Workspace/trimtok --with pytest pytest tests/test_version_sync.py tests/test_core.py tests/test_codemap.py tests/test_mcp_proxy.py tests/test_cli_extensions.py -v`
+Run: `uv run --directory C:/Users/user0/Workspace/trimtok --with pytest pytest tests/test_version_sync.py tests/test_core.py tests/test_codemap.py tests/test_mcp_proxy.py tests/test_cli_extensions.py -v`
 Expected: ALL PASS
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git -C C:/Users/gugmn/Workspace/trimtok add trimtok/__main__.py trimtok/mcp_server.py tests/test_cli_extensions.py
-git -C C:/Users/gugmn/Workspace/trimtok commit -m "feat(cli): wire map and mcp-proxy subcommands with native MCP instructions"
+git -C C:/Users/user0/Workspace/trimtok add trimtok/__main__.py trimtok/mcp_server.py tests/test_cli_extensions.py
+git -C C:/Users/user0/Workspace/trimtok commit -m "feat(cli): wire map and mcp-proxy subcommands with native MCP instructions"
 ```

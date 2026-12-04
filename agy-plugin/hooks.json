@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "C:/Users/gugmn/AppData/Local/Programs/Python/Python314/python.exe scripts/agy_pre_tool_use.py",
+            "command": "python scripts/agy_pre_tool_use.py",
             "timeout": 15
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "C:/Users/gugmn/AppData/Local/Programs/Python/Python314/python.exe scripts/agy_pre_read_gate.py",
+            "command": "python scripts/agy_pre_read_gate.py",
             "timeout": 10
           }
         ]

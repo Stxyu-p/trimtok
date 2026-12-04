@@ -46,7 +46,16 @@ failed transform passes the original through untouched.
   Cursor, Codex, Gemini, Antigravity, Windsurf, VS Code, Cline, OpenCode and
   Claude Desktop over 5 MCP tools (plus `trimtok wrap` and `trimtok mcp-proxy`).
   Host-by-host detail: docs/INSTALL.md.
-- Python 3.10+, MIT licence, published on PyPI as `trimtok` (v5.9.8).
+- Measured on the fixed 32-payload corpus: **72.53% proven character reduction
+  with 0 unproven characters** and 0 gate failures; 8/8 bug-locate accuracy at
+  52.2% token reduction; 12/12 adversarial vectors; 420 pytest tests.
+- **Reports its own cost.** `trimtok gain` shows savings, fixed overhead,
+  payback break-even, binary invariants (spill risk, surrogate cleans) and a
+  chars-per-token sensitivity band. `trimtok cost` reports net tokens after
+  subtracting schema/map overhead per session and the characters the model
+  retrieves back — CPU and storage are reported separately because they are not
+  tokens.
+- Python 3.10+, MIT licence, published on PyPI as `trimtok` (v5.12.0).
 
 ## Not what it is
 

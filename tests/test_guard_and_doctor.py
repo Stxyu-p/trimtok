@@ -58,7 +58,7 @@ class TestGuardAndPolicy(unittest.TestCase):
     def test_instruction_files_passthrough_policy(self):
         big_skill = "# Skill\n\n" + ("Detailed workflow rule line.\n" * 160)
         for p in (
-            r"C:\Users\gugmn\.agents\skills\tdd\SKILL.md",
+            r"C:\Users\user0\.agents\skills\tdd\SKILL.md",
             "/repo/skills/software-development/test-driven-development/SKILL.md",
             "/repo/AGENTS.md",
             "/repo/CLAUDE.md",
@@ -72,7 +72,7 @@ class TestGuardAndPolicy(unittest.TestCase):
         out, stats = compress_tool_result(
             "read_file",
             big_skill,
-            args={"path": r"C:\Users\gugmn\.agents\skills\tdd\SKILL.md", "offset": 1, "limit": 2000},
+            args={"path": r"C:\Users\user0\.agents\skills\tdd\SKILL.md", "offset": 1, "limit": 2000},
             session_id="guard-skill-read",
         )
         self.assertEqual(out, big_skill)
