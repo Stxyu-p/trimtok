@@ -201,6 +201,7 @@ plugins:
         guard_ms: 200
         min_chars: 2048
         max_lines: 120
+        host_result_chars: 0     # 0 = auto; set the host's inline cap for small-window models
         delta_enabled: true
         delta_threshold: 0.65
         toon_enabled: true
@@ -246,6 +247,7 @@ python eval/decision_eval.py           # Decision-equivalence gate
 python eval/eval_sadist_suite.py       # 12 adversarial torture vectors
 python eval/retention_bench.py         # Per-payload factual anchor survival
 python eval/engine_bench.py            # Context-engine compaction factual retention
+python eval/session_accounting.py      # Session turns/quota/cache vs trimtok's savings
 python scripts/noise_report.py         # Live Hermes noise taxonomy, re-call rate & mechanism scoreboard
 ```
 

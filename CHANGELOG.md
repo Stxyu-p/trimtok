@@ -2,6 +2,20 @@
 
 All notable changes to trimtok are documented here.
 
+## [5.11.0] - 2026-12-04
+
+### Added
+- **Session-level accounting (`eval/session_accounting.py`):** joins Hermes `state.db` (`session_model_usage` + `messages`) with `usage.jsonl` by session time window, so savings sit next to the bill instead of only next to the payload. Measured on this install: fresh input **50.5%** / cache read **41.2%** / output **8.3%** of quota-equivalent, **1.04 tools/turn**, per-session cache hit P10 **31.2%** / P50 **82.4%** / P90 **95.9%**; trimtok's 1.52M saved chars = **0.038% of the bill** and **1.49% of fresh input on the 22 sessions it actually ran in**.
+- **`trimtok gain` reports its own cost:** fixed overhead (MCP schemas + map budget), payback break-even, binary invariants (spill risk vs the host cap, surrogate cleans), and a chars→tokens sensitivity band at 3.0 / 3.5 / 4.0.
+- **`host_result_chars` plugin setting:** injects the host's inline cap so HEAD_TAIL folds at the right size instead of a hardcoded 100,000.
+
+### Fixed
+- **Lone surrogates no longer reach the host encoder.** `compress_terminal` and `compress_tool_result` pass every return through `utf8_clean` (isascii fast path → encode → one U+FFFD per surrogate). A `surrogateescape`-decoded tool result used to produce a string that raised in `json.dumps(..., ensure_ascii=False).encode("utf-8")`.
+- **MCP transport no longer corrupts a retrieved payload.** `_dumps()` falls back to `ensure_ascii=True` when a lone surrogate blocks encoding, so `retrieve` ships `\ud800` escapes rather than the `?` that stdout's `errors="replace"` would have substituted.
+
+### Changed
+- **HEAD_TAIL folds at the host cap** (`dedup.host_result_chars()`; precedence `set_host_result_chars()` > `TRIMTOK_HOST_RESULT_CHARS` > host default > 100,000). On a 65k-window host folding now starts at 39,321 chars instead of 100,000: a 40,000-char payload that used to spill to a 1,500-char preview folds to 2,970 chars inline.
+
 ## [5.10.0] - 2026-12-02
 
 ### Added

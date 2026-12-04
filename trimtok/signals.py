@@ -7,7 +7,7 @@ import json
 import os
 import re
 import time
-from functools import lru_cache
+from functools import lru_cache, wraps
 from typing import Any
 
 # Optional accelerators (tiktoken loaded lazily to avoid ~350ms import cost)
@@ -603,3 +603,36 @@ def extract_traceback_hotspots(text: str, max_files: int = 5) -> dict[str, list[
 
 
 
+
+
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def utf8_clean(text: str) -> str:
+    """Strip lone surrogates so the text is always UTF-8 encodable."""
+    if text.isascii():
+        return text
+    try:
+        text.encode("utf-8")
+        return text
+    except UnicodeEncodeError:
+        # D800-DFFF in a str is always unpaired; one U+FFFD each.
+        return _LONE_SURROGATE.sub("\ufffd", text)
+
+
+def utf8_safe_returns(fn):
+    """Wrap a compressor so every string it returns is UTF-8 encodable."""
+
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        result = fn(*args, **kwargs)
+        if isinstance(result, str):
+            return utf8_clean(result)
+        if isinstance(result, tuple) and result and isinstance(result[0], str):
+            cleaned = utf8_clean(result[0])
+            if cleaned is not result[0] and len(result) > 1 and isinstance(result[1], dict):
+                result[1]["surrogate_clean"] = True
+            return (cleaned,) + result[1:]
+        return result
+
+    return wrapper

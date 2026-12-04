@@ -448,14 +448,37 @@ def _fold_intra_templates(
     return "\n".join(out), saved
 
 
-_HT_MIN_CHARS = 100_000
+_HT_MIN_CHARS_ENV = "TRIMTOK_HOST_RESULT_CHARS"
+_DEFAULT_HT_MIN_CHARS = 100_000
+_ht_min_chars_override: int | None = None
 _HT_HEAD_LINES = 30
 _HT_TAIL_LINES = 30
 
 
+def set_host_result_chars(chars: int | None) -> None:
+    """Inject the host's inline result cap in chars; ``None`` falls back to env/default."""
+    global _ht_min_chars_override
+    try:
+        value = int(chars) if chars is not None else 0
+    except (TypeError, ValueError):
+        value = 0
+    _ht_min_chars_override = value if value > 0 else None
+
+
+def host_result_chars() -> int:
+    """Chars the host inlines before spilling to disk — the fold starts here."""
+    if _ht_min_chars_override:
+        return _ht_min_chars_override
+    raw = os.environ.get(_HT_MIN_CHARS_ENV, "").strip()
+    if raw.isdigit() and int(raw) > 0:
+        return int(raw)
+    return _DEFAULT_HT_MIN_CHARS  # Hermes: clamp(ctx*4*0.15, 8000, 100000)
+
+
 def _fold_headtail(text: str) -> tuple[str, int]:
     """HEAD_TAIL stub for large non-repetitive docs."""
-    if len(text) < _HT_MIN_CHARS or "[tt:" in text[:2000]:
+    limit = host_result_chars()
+    if len(text) < limit or "[tt:" in text[:2000]:
         return text, 0
     lines = text.split("\n")
     if len(lines) <= _HT_HEAD_LINES + _HT_TAIL_LINES + 10:
@@ -1756,3 +1779,12 @@ def compress_tool_result(
         return result, {"gate": "passthrough_exception",
                         "error": f"{type(_e).__name__}: {_e}"[:300],
                         "ms": (time.perf_counter() - t0) * 1000}
+
+
+# UTF-8 safety net: same single exit point for tool results.
+try:
+    from .signals import utf8_safe_returns as _utf8_safe_returns
+except ImportError:
+    from signals import utf8_safe_returns as _utf8_safe_returns
+
+compress_tool_result = _utf8_safe_returns(compress_tool_result)

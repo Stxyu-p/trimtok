@@ -40,6 +40,7 @@ from .dedup import (
     note_turn,
     record_hotspots,
     remember,
+    set_host_result_chars,
 )
 from .delta_engine import clear_session as delta_clear_session
 from . import report
@@ -252,6 +253,7 @@ def _usage_terminal(command: Any, output: Any, stats: dict, ctx: Any) -> None:
             "toon_saved": int(stats.get("toon_saved") or 0),
             "toon_kind": stats.get("toon_kind"),
             "toon_used": bool(stats.get("toon_used", False)),
+            "surrogate_clean": bool(stats.get("surrogate_clean", False)),
         }, ctx=ctx)
     except Exception as exc:
         _LOGGER.warning("trimtok terminal telemetry entry failed: %s", exc)
@@ -282,6 +284,7 @@ def _usage_tool(tool_name: Any, result: Any, stats: dict, ctx: Any, args: Any = 
             "toon_kind": stats.get("toon_kind"),
             "toon_used": bool(stats.get("toon_used", False)),
             "reason": stats.get("reason"),
+            "surrogate_clean": bool(stats.get("surrogate_clean", False)),
         }
         if str(tool_name or "") == "terminal" and isinstance(args, dict):
             cmd = args.get("command") or args.get("cmd")
@@ -690,6 +693,7 @@ def _on_transform(
     ctx = getattr(_on_transform, "_ctx", None)
     if ctx is not None and not _bool_cfg(ctx, "enabled", True):
         return None
+    _apply_host_budget(ctx)
     if not isinstance(output, str):
         return None
     if _excluded_command(command, ctx):
@@ -785,6 +789,19 @@ def _context_pressure(ctx: Any, kw: dict) -> float:
     return 0.0
 
 
+def _apply_host_budget(ctx: Any) -> None:
+    """Tell dedup where this host stops inlining, so HEAD_TAIL folds early enough."""
+    explicit = _int_cfg(ctx, "host_result_chars", 0, 0, 10_000_000)
+    if explicit:
+        set_host_result_chars(explicit)
+        return
+    try:
+        from tools.budget_config import budget_for_context_window  # Hermes host
+        set_host_result_chars(int(budget_for_context_window(None).default_result_size))
+    except Exception:
+        set_host_result_chars(None)
+
+
 def _on_tool_result(
     tool_name: Any = None,
     args: Any = None,
@@ -797,6 +814,7 @@ def _on_tool_result(
     ctx = getattr(_on_tool_result, "_ctx", None)
     if ctx is not None and not _bool_cfg(ctx, "enabled", True):
         return None
+    _apply_host_budget(ctx)
     if ctx is not None and not _bool_cfg(ctx, "phase2_enabled", True):
         return None
     if not isinstance(result, str):

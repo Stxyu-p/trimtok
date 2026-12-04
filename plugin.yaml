@@ -90,6 +90,10 @@ config_schema:
     type: int
     default: 120
     description: Default line budget for terminal output.
+  host_result_chars:
+    type: int
+    default: 0
+    description: Chars this host inlines before spilling a tool result to disk (HEAD_TAIL folds at this size). 0 = auto (host default, else 100000). Set it when the model window is small - Hermes resolves clamp(ctx*4*0.15, 8000, 100000).
   ccr_max_entries:
     type: int
     default: 1000

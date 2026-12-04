@@ -258,6 +258,42 @@ def gain_summary(path: Path, days: int = 0, lock: Any = None) -> str:
         out.append("")
         out.append("  gates: " + ", ".join(f"{k}={v}" for k, v in sorted(gates.items(), key=lambda kv: -kv[1])))
 
+        # Fixed overhead: trimtok's own cost, and when savings paid for it.
+        try:
+            from .mcp_server import TOOLS as _TOOLS
+            schema_chars = len(json.dumps(_TOOLS, ensure_ascii=False))
+        except Exception:
+            schema_chars = 0
+        map_chars = 2_000  # `trimtok map` default --budget
+        overhead = schema_chars + map_chars
+        n_events = max(len(terminal_rows), 1)
+        out.append("")
+        out.append("  fixed overhead (per session, before any saving):")
+        out.append(f"    mcp schemas {schema_chars:,} + map budget {map_chars:,} = {overhead:,} chars")
+        if total_saved > 0:
+            per_event = total_saved / n_events
+            out.append(f"    payback: {overhead / total_saved * 100:.2f}% of window savings; "
+                       f"breaks even after {math.ceil(overhead / per_event):,} events")
+
+        # Binary invariants: an average can be gamed, "0 of N" cannot.
+        try:
+            from .dedup import host_result_chars
+            cap = host_result_chars()
+        except Exception:
+            cap = 0
+        spill_risk = sum(1 for r in terminal_rows if _normalize_row_sizes(r)[1] >= cap) if cap else 0
+        surrogate = sum(1 for r in rows if r.get("surrogate_clean"))
+        out.append("")
+        out.append("  invariants:")
+        out.append(f"    spill risk (after >= host cap {cap:,} chars): {spill_risk}")
+        out.append(f"    surrogate cleans: {surrogate}")
+
+        # Sensitivity: savings are chars, so the chars->tokens rate is the assumption.
+        out.append("")
+        out.append("  sensitivity (chars -> tokens):")
+        out.append("    " + " · ".join(f"{cpt:g} c/t = {int(total_saved / cpt):,} tok"
+                                       for cpt in (3.0, 3.5, 4.0)))
+
         return "\n".join(out)
     except Exception as e:
         return f"trimtok: gain unavailable ({e})."

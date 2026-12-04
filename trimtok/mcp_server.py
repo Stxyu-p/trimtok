@@ -452,12 +452,22 @@ def handle(request: dict[str, Any]) -> dict[str, Any]:
             return {"content": [{"type": "text", "text": f"{type(exc).__name__}: {exc}"}], "isError": True}
         return {
             "content": [
-                {"type": "text", "text": json.dumps(result, ensure_ascii=False)}
+                {"type": "text", "text": _dumps(result)}
             ],
             # A handler that returns {"error": ...} or {"ok": False} did not succeed.
             "isError": isinstance(result, dict) and ("error" in result or result.get("ok") is False),
         }
     raise MethodNotFound(str(method))
+
+
+def _dumps(obj: Any) -> str:
+    """JSON that is always UTF-8 encodable: escaped ASCII when a lone surrogate blocks it."""
+    text = json.dumps(obj, ensure_ascii=False)
+    try:
+        text.encode("utf-8")
+        return text
+    except UnicodeEncodeError:
+        return json.dumps(obj, ensure_ascii=True)
 
 
 def _write(payload: dict[str, Any]) -> None:
@@ -469,7 +479,7 @@ def _write(payload: dict[str, Any]) -> None:
             return
         except Exception:
             pass
-    sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    sys.stdout.write(_dumps(payload) + "\n")
     sys.stdout.flush()
 
 

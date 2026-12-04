@@ -924,3 +924,12 @@ def compress_terminal(
     except Exception as _e:
         return output, {"gate": "passthrough_exception", "reason": f"{type(_e).__name__}: {_e}"[:200],
                         "ms": (time.perf_counter() - t0) * 1000}
+
+
+# UTF-8 safety net: one exit point, so no fold path can leak a surrogate.
+try:
+    from .signals import utf8_safe_returns as _utf8_safe_returns
+except ImportError:
+    from signals import utf8_safe_returns as _utf8_safe_returns
+
+compress_terminal = _utf8_safe_returns(compress_terminal)
