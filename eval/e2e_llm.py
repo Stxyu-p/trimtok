@@ -44,8 +44,9 @@ from trimtok.ccr import get as ccr_get  # noqa: E402
 from trimtok.signals import Deadline  # noqa: E402
 
 ENC = tiktoken.get_encoding("cl100k_base")
-API = "http://localhost:20128/v1/chat/completions"
-KEY = os.environ.get("HERMES_CUSTOM_LOCALHOST_20128_API_KEY", "")
+BASE = os.environ.get("TRIMTOK_LLM_BASE", "http://localhost:20128/v1").rstrip("/")
+API = BASE + "/chat/completions"
+KEY = os.environ.get("HERMES_CUSTOM_LOCALHOST_20128_API_KEY", "") or os.environ.get("TRIMTOK_LLM_KEY", "")
 
 
 def tok(s: str) -> int:
