@@ -100,7 +100,7 @@ Numbers from different populations are never mixed. **Every row below was produc
 | Suite | Command | Result |
 | :--- | :--- | :--- |
 | **32-payload honesty audit** | `python eval/audit_honesty.py` | **72.53%** proven reduction (`823,487 / 1,135,441 chars`), **0 unproven characters**, 0 silent line loss |
-| **32-payload timed gate run** | `python eval/eval_real.py` | **72.53%** reduction, **0 gate failures**; under heavy machine load a payload can hit the 200 ms guard and pass through untouched — fail-open, no corruption |
+| **32-payload timed gate run** | `python eval/eval_real.py` | **64.5–72.5%** reduction depending on machine load (idle 72.53% / loaded 64.53%, where one 93 KB payload hits the 200 ms guard and passes through untouched); **0 gate failures** either way — fail-open, never corrupted |
 | **Fix-locate benchmark** | `python eval/fix_accuracy.py` | Bug still locatable **8 / 8 (100%)** at **52.2% token reduction** (`58,323 → 27,851 tok`) |
 | **Decision equivalence** | `python eval/decision_eval.py` | **PASS** — critical action tokens retained 9 / 9 across 3 failure scenarios |
 | **Adversarial torture suite** | `python eval/eval_sadist_suite.py` | **12 / 12** (NUL/surrogates, fake sentinels, 500 KB single-line, 100-col TOON, deep AST, 15-thread WAL concurrency, 40 ms deadline, byte-exact roundtrips) |
